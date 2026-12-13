@@ -128,6 +128,17 @@ class IceCoreUnitTests {
             hardware = hw
         )
         assertEquals(CrashCategory.MEMORY_PROBLEM, oomErr.category)
+
+        val missingRuntimeErr = engine.diagnose(
+            logs = "[BLOCKER] OpenJDK 21 (arm64-v8a) is not installed in ICE Runtimes.",
+            minecraftVersion = "1.21.11",
+            javaVersion = 21,
+            backend = GraphicsBackend.MOBILEGLUES,
+            allocatedRamMb = 2048,
+            hardware = hw
+        )
+        assertEquals(CrashCategory.RUNTIME_INCOMPATIBILITY, missingRuntimeErr.category)
+        assertEquals(21, missingRuntimeErr.suggestedJavaVersion)
     }
 
     @Test

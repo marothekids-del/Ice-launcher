@@ -50,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -72,15 +71,16 @@ import com.example.ui.components.ProcessSessionConsoleSheet
 import com.example.ui.theme.IceAmber
 import com.example.ui.theme.IceAmberContainer
 import com.example.ui.theme.IceCyan
-import com.example.ui.theme.IceDeepBlue
 import com.example.ui.theme.IceGlacier
 import com.example.ui.theme.IceMint
+import com.example.ui.theme.IceOnAccent
 import com.example.ui.theme.IceOutline
 import com.example.ui.theme.IceSurface
 import com.example.ui.theme.IceSurfaceElevated
 import com.example.ui.theme.IceTextMuted
 import com.example.ui.theme.IceTextPrimary
 import com.example.ui.theme.IceTextSecondary
+import com.example.ui.theme.IceThemeState
 import com.example.ui.theme.IceVoid
 import com.example.ui.viewmodel.IceLauncherViewModel
 import com.example.ui.viewmodel.UiState
@@ -106,6 +106,7 @@ fun HomeScreen(
     val mojangVersionsState by viewModel.mojangVersions.collectAsStateWithLifecycle()
     val installedMods by viewModel.installedMods.collectAsStateWithLifecycle()
     val localWorlds by viewModel.localWorlds.collectAsStateWithLifecycle()
+    val javaRuntimes by viewModel.javaRuntimes.collectAsStateWithLifecycle()
 
     val userProfile: UserProfile? = (profileState as? UiState.Success)?.data
     val instances: List<GameInstance> = (instancesState as? UiState.Success)?.data.orEmpty()
@@ -121,13 +122,6 @@ fun HomeScreen(
         }
     }
 
-    val launchPlan = remember(activeInstance, activeProfile, hardware, activeAccount) {
-        activeInstance?.let { viewModel.buildPlanFor(it, activeProfile) }
-    }
-
-    val effBackend = GraphicsBackend.fromString(
-        launchPlan?.effectiveBackend?.name ?: activeInstance?.graphicsBackend ?: "AUTO"
-    )
     val versions = (mojangVersionsState as? UiState.Success)?.data.orEmpty()
     val matchingManifest = activeInstance?.let { inst ->
         versions.firstOrNull { it.id == inst.minecraftVersion }
@@ -138,6 +132,14 @@ fun HomeScreen(
             activeInstance.minecraftVersion
         )
 
+    val launchPlan = remember(activeInstance, activeProfile, hardware, activeAccount, javaRuntimes, locallyInstalled) {
+        activeInstance?.let { viewModel.buildPlanFor(it, activeProfile) }
+    }
+
+    val effBackend = GraphicsBackend.fromString(
+        launchPlan?.effectiveBackend?.name ?: activeInstance?.graphicsBackend ?: "AUTO"
+    )
+
     ProcessSessionConsoleSheet(
         sessionState = sessionState,
         onTerminate = { viewModel.iceCore.terminateActiveProcess() },
@@ -145,7 +147,8 @@ fun HomeScreen(
         onOpenDiagnostics = { logs ->
             viewModel.iceCore.resetSession()
             onOpenDiagnostics(logs)
-        }
+        },
+        onOpenSettings = onOpenSettings
     )
 
     LazyColumn(
@@ -280,15 +283,16 @@ fun HomeScreen(
                     if (activeInstance != null) {
                         val ramGb = activeInstance.allocatedRamMb / 1024.0
                         val ramLabel = if (ramGb % 1.0 == 0.0) "${ramGb.toInt()} GB" else "${"%.1f".format(ramGb)} GB"
-                        Row(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            CompactStatusTag("Java ${activeInstance.javaVersion}")
+                            CompactStatusTag("Built-in Runtime · Ready")
                             CompactStatusTag("$ramLabel RAM")
+                            CompactStatusTag("${activeInstance.resolutionScalePercent}% Scale")
                             CompactStatusTag("${installedMods.count { it.enabled }} mods")
                             CompactStatusTag("${localWorlds.size} worlds")
                         }
@@ -372,11 +376,24 @@ fun HomeScreen(
                         modifier = Modifier.testTag("home_create_first_instance_button")
                     )
                 } else {
+                    val isDownloading = downloadProgress != null
+                    val isRunning = sessionState is ProcessSessionState.Running
                     PurplePillAction(
-                        text = if (sessionState is ProcessSessionState.Running) "Running..." else "Play Minecraft ${activeInstance.minecraftVersion}",
+                        text = when {
+                            isDownloading -> "Preparing ${activeInstance.minecraftVersion}..."
+                            isRunning -> "Running..."
+                            else -> "Play Minecraft ${activeInstance.minecraftVersion}"
+                        },
                         icon = Icons.Rounded.PlayArrow,
-                        enabled = sessionState !is ProcessSessionState.Running,
-                        onClick = { viewModel.launchInstance(activeInstance, activeProfile) },
+                        enabled = !isRunning && !isDownloading,
+                        onClick = {
+                            viewModel.launchOrInstallAndLaunch(
+                                instance = activeInstance,
+                                profile = activeProfile,
+                                knownEntry = matchingManifest,
+                                autoDownloadIfMissing = IceThemeState.autoDownloadOnPlay
+                            )
+                        },
                         modifier = Modifier.testTag("launch_game_button")
                     )
 
@@ -577,13 +594,13 @@ private fun PurplePillAction(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) IceTextPrimary else IceTextSecondary,
+                tint = if (enabled) IceOnAccent else IceTextSecondary,
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = if (enabled) IceTextPrimary else IceTextSecondary,
+                color = if (enabled) IceOnAccent else IceTextSecondary,
                 maxLines = 1
             )
         }

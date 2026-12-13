@@ -92,11 +92,13 @@ import com.example.ui.theme.IceCrimson
 import com.example.ui.theme.IceCyan
 import com.example.ui.theme.IceDeepBlue
 import com.example.ui.theme.IceMint
+import com.example.ui.theme.IceOnAccent
 import com.example.ui.theme.IceOutline
 import com.example.ui.theme.IceSurface
 import com.example.ui.theme.IceSurfaceElevated
 import com.example.ui.theme.IceTextPrimary
 import com.example.ui.theme.IceTextSecondary
+import com.example.ui.theme.IceThemeState
 import com.example.ui.theme.IceVoid
 import com.example.ui.viewmodel.IceLauncherViewModel
 import com.example.ui.viewmodel.UiState
@@ -182,7 +184,7 @@ fun LibraryScreen(
                     )
                 },
                 containerColor = IceCyan,
-                contentColor = IceTextPrimary,
+                contentColor = IceOnAccent,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.testTag("create_instance_fab")
             )
@@ -286,7 +288,7 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (selected) IceTextPrimary else IceTextSecondary,
+                                color = if (selected) IceOnAccent else IceTextSecondary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
@@ -399,15 +401,16 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .testTag("instance_card_${inst.id}")
                     ) {
+                        val compact = IceThemeState.compactCards
                         Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(if (compact) 9.dp else 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Left Thumbnail
                             Box(
                                 modifier = Modifier
-                                    .size(68.dp)
+                                    .size(if (compact) 52.dp else 68.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .border(1.dp, IceOutline, RoundedCornerShape(14.dp))
                             ) {
@@ -487,13 +490,13 @@ fun LibraryScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.PlayArrow,
                                                 contentDescription = "Play ${inst.name}",
-                                                tint = IceTextPrimary,
+                                                tint = IceOnAccent,
                                                 modifier = Modifier.size(15.dp)
                                             )
                                             Text(
                                                 text = "Play",
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = IceTextPrimary
+                                                color = IceOnAccent
                                             )
                                         }
                                     }
@@ -811,7 +814,7 @@ private fun InstanceEditorDialog(
                         )
                         onSave(result, true)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceTextPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceOnAccent),
                     modifier = Modifier.testTag("save_instance_button")
                 ) {
                     Text(if (initial == null) "Create & Install" else "Save & Verify")

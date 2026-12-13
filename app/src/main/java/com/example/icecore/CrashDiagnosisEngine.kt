@@ -17,6 +17,30 @@ class CrashDiagnosisEngine {
         val lower = logs.lowercase()
 
         return when {
+            "is not installed in ice runtimes" in lower -> {
+                CrashDiagnosis(
+                    category = CrashCategory.RUNTIME_INCOMPATIBILITY,
+                    headline = "OpenJDK $javaVersion Runtime Not Imported",
+                    rootCause = "Minecraft $minecraftVersion requires OpenJDK $javaVersion (${hardware.primaryAbi}), which is not yet imported into ICE Runtimes.",
+                    repairSteps = listOf(
+                        "Tap Import OpenJDK $javaVersion below or go to Settings > Java Runtime.",
+                        "Select a compatible ${hardware.primaryAbi} OpenJDK $javaVersion .zip or .tar.gz archive."
+                    ),
+                    suggestedJavaVersion = javaVersion
+                )
+            }
+
+            "client files are not downloaded yet" in lower -> {
+                CrashDiagnosis(
+                    category = CrashCategory.CORRUPTED_INSTALLATION,
+                    headline = "Minecraft Client Files Missing",
+                    rootCause = "Minecraft $minecraftVersion JAR and library files have not been downloaded for this instance yet.",
+                    repairSteps = listOf(
+                        "Tap Install on Home or in Installed Library to fetch official Mojang client files."
+                    )
+                )
+            }
+
             "unsupportedclassversionerror" in lower || "class file version 65" in lower -> {
                 CrashDiagnosis(
                     category = CrashCategory.RUNTIME_INCOMPATIBILITY,

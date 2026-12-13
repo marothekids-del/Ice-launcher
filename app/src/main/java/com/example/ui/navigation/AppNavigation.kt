@@ -100,8 +100,11 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WorldsAndServersScreen
 import com.example.ui.theme.IceBackground
 import com.example.ui.theme.IceCyan
+import com.example.ui.theme.IceDeepBlue
 import com.example.ui.theme.IceGlacier
+import com.example.ui.theme.IceOnAccent
 import com.example.ui.theme.IceOutlineSubtle
+import com.example.ui.theme.IceSurfaceElevated
 import com.example.ui.theme.IceTextMuted
 import com.example.ui.theme.IceTextPrimary
 import com.example.ui.theme.IceTextSecondary
@@ -382,7 +385,7 @@ private fun IceLeftSidebar(
                 Text(
                     text = "I",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = IceTextPrimary
+                    color = IceOnAccent
                 )
             }
             if (wide) {
@@ -412,8 +415,8 @@ private fun IceLeftSidebar(
             val pillShape = RoundedCornerShape(if (wide) 22.dp else 14.dp)
             val activeBrush = Brush.horizontalGradient(
                 listOf(
-                    Color(0xFF433275),
-                    Color(0xFF282047)
+                    IceDeepBlue,
+                    IceSurfaceElevated
                 )
             )
 
@@ -462,7 +465,7 @@ private fun IceLeftSidebar(
             } else {
                 Surface(
                     onClick = { onSelect(item.route) },
-                    color = if (selected) Color(0xFF33265A) else Color.Transparent,
+                    color = if (selected) IceDeepBlue else Color.Transparent,
                     shape = pillShape,
                     border = if (selected) BorderStroke(1.dp, IceCyan.copy(alpha = 0.45f)) else null,
                     modifier = Modifier

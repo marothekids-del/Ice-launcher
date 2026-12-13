@@ -72,6 +72,7 @@ import com.example.ui.theme.IceLoaderVanilla
 import com.example.ui.theme.IceMint
 import com.example.ui.theme.IceMintContainer
 import com.example.ui.theme.IceOutline
+import com.example.ui.theme.IceOnAccent
 import com.example.ui.theme.IceSurface
 import com.example.ui.theme.IceSurfaceElevated
 import com.example.ui.theme.IceSurfaceHighest
@@ -173,14 +174,14 @@ fun IceGradientPlayButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) IceTextPrimary else IceTextSecondary,
+                tint = if (enabled) IceOnAccent else IceTextSecondary,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = if (enabled) IceTextPrimary else IceTextSecondary,
+                color = if (enabled) IceOnAccent else IceTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -500,7 +501,9 @@ fun ProcessSessionConsoleSheet(
     sessionState: ProcessSessionState,
     onTerminate: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenDiagnostics: (String) -> Unit
+    onOpenDiagnostics: (String) -> Unit,
+    onImportJavaRuntime: ((Int) -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     if (sessionState is ProcessSessionState.Idle) return
 
@@ -596,15 +599,30 @@ fun ProcessSessionConsoleSheet(
                     }
                     LogListBox(sessionState.logLines)
                     if (!isOk) {
-                        Button(
-                            onClick = { onOpenDiagnostics(sessionState.logLines.joinToString("\n")) },
-                            colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceTextPrimary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("console_diagnose_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Analyze Crash Logs in Diagnostics")
+                            Button(
+                                onClick = { onOpenDiagnostics(sessionState.logLines.joinToString("\n")) },
+                                colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceOnAccent),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("console_diagnose_button")
+                            ) {
+                                Text("Analyze Crash Logs")
+                            }
+                            if (onOpenSettings != null) {
+                                IceSecondaryButton(
+                                    text = "Settings",
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenSettings()
+                                    },
+                                    modifier = Modifier.weight(0.65f)
+                                )
+                            }
                         }
                     }
                 }

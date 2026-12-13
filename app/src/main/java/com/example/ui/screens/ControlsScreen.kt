@@ -240,7 +240,7 @@ private fun TouchControlStudioTab(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0812))
+            .background(IceVoid)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .testTag("touch_studio_canvas")
@@ -250,23 +250,23 @@ private fun TouchControlStudioTab(
         val canvasH = with(density) { maxHeight.toPx() }
         val gridSpacingPx = with(density) { 26.dp.toPx() }
         val scaleFactor = if (maxWidth < 520.dp) 0.72f else 0.92f
+        val gridColor = com.example.ui.theme.IceOutlineSubtle
 
-        // 1. Full-screen obsidian grid background
+        // 1. Full-screen grid background
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val lineColor = Color(0xFF1A1629)
             var x = 0f
             while (x < size.width) {
-                drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
                 x += gridSpacingPx
             }
             var y = 0f
             while (y < size.height) {
-                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
                 y += gridSpacingPx
             }
         }
 
-        // 2. Joystick Active Zone (Mid-Bottom Left) matching Horizon Launcher reference
+        // 2. Joystick Active Zone (Mid-Bottom Left)
         val zoneModifier = if (leftHanded) {
             Modifier.align(Alignment.BottomEnd)
         } else {
@@ -278,14 +278,14 @@ private fun TouchControlStudioTab(
                 .height(maxHeight * 0.50f)
                 .padding(start = 10.dp, end = 10.dp, bottom = 12.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0x361B204A))
-                .border(1.dp, Color(0xFF353D78), RoundedCornerShape(10.dp))
+                .background(IceDeepBlue.copy(alpha = 0.28f))
+                .border(1.dp, IceCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Text(
                 text = if (leftHanded) "Joystick Active Zone: Mid-Bottom Right (Anywhere)" else "Joystick Active Zone: Mid-Bottom Left (Anywhere)",
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = Color(0xFF838BC7),
+                color = IceCyan,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -312,7 +312,7 @@ private fun TouchControlStudioTab(
             // Selection Label Badge floating above the selected element
             if (isSelected) {
                 Surface(
-                    color = Color(0xEE181426),
+                    color = IceSurface.copy(alpha = 0.95f),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
                     modifier = Modifier.offset {
@@ -452,11 +452,11 @@ private fun TouchControlStudioTab(
             }
         }
 
-        // 4. Centered Floating Top Pill Toolbar matching Horizon Custom Controls UI
+        // 4. Centered Floating Top Pill Toolbar
         Surface(
-            color = Color(0xF2171426),
+            color = IceSurface.copy(alpha = 0.96f),
             shape = RoundedCornerShape(28.dp),
-            border = BorderStroke(1.dp, Color(0xFF332B52)),
+            border = BorderStroke(1.dp, IceOutline),
             shadowElevation = 8.dp,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -481,10 +481,10 @@ private fun TouchControlStudioTab(
                     )
                 }
 
-                // Purple-tinted Quick Settings / Sliders circle button
+                // Accent-tinted Quick Settings / Sliders circle button
                 Surface(
                     onClick = { showStudioSettingsSheet = true },
-                    color = Color(0xFF2D2254),
+                    color = IceDeepBlue,
                     shape = CircleShape,
                     border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
                     modifier = Modifier.size(36.dp)
@@ -597,7 +597,7 @@ private fun TouchControlStudioTab(
                     )
                 }
 
-                // Solid Lavender-Purple Save Pill
+                // Solid Accent Save Pill
                 Surface(
                     onClick = {
                         onSaveLayout(
@@ -628,13 +628,13 @@ private fun TouchControlStudioTab(
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
-                            tint = IceVoid,
+                            tint = com.example.ui.theme.IceOnAccent,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = "Save",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = IceVoid
+                            color = com.example.ui.theme.IceOnAccent
                         )
                     }
                 }

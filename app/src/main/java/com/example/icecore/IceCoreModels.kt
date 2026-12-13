@@ -113,7 +113,8 @@ data class JavaRuntimeInfo(
     val directoryPath: String,
     val installed: Boolean,
     val integrityVerified: Boolean,
-    val sourceNote: String
+    val sourceNote: String,
+    val isCustomImported: Boolean = false
 )
 
 enum class CrashCategory(val displayName: String) {

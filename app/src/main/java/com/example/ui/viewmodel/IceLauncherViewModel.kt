@@ -530,7 +530,8 @@ class IceLauncherViewModel(
             customJvmArgs = instance.jvmArgs,
             playerUsername = acc?.username ?: "Player",
             playerUuid = acc?.uuid ?: "00000000-0000-0000-0000-000000000000",
-            hasSodiumOrIris = hasSodium
+            hasSodiumOrIris = hasSodium,
+            resolutionScalePercent = instance.resolutionScalePercent.toInt()
         )
     }
 
@@ -540,6 +541,59 @@ class IceLauncherViewModel(
             repository.saveGameInstance(instance.copy(lastPlayedAt = System.currentTimeMillis()))
         }
         iceCore.launchInstance(plan, viewModelScope)
+    }
+
+    fun launchOrInstallAndLaunch(
+        instance: GameInstance,
+        profile: PerformanceProfile,
+        knownEntry: MinecraftVersionEntry? = null,
+        autoDownloadIfMissing: Boolean = true
+    ) {
+        val locallyInstalled = iceCore.versionClient.isVersionInstalledLocally(
+            instance.id,
+            instance.minecraftVersion
+        )
+        if (locallyInstalled || !autoDownloadIfMissing) {
+            launchInstance(instance, profile)
+            return
+        }
+        viewModelScope.launch {
+            _downloadProgress.value = DownloadProgress("Preparing ${instance.minecraftVersion}", 0, 1, instance.minecraftVersion)
+            val entry = knownEntry ?: run {
+                val cached = (_mojangVersions.value as? UiState.Success)?.data
+                    ?.firstOrNull { it.id == instance.minecraftVersion }
+                cached ?: iceCore.versionClient.findVersionEntry(instance.minecraftVersion).getOrElse { err ->
+                    _downloadProgress.value = null
+                    _bannerMessage.value = "Download failed: ${err.localizedMessage}"
+                    return@launch
+                }
+            }
+            val result = iceCore.versionClient.installOrRepairVersion(instance.id, entry) { progress ->
+                _downloadProgress.value = progress
+            }
+            _downloadProgress.value = null
+            result.onSuccess {
+                val readyInstance = instance.copy(installed = true)
+                repository.saveGameInstance(readyInstance)
+                launchInstance(readyInstance, profile)
+            }.onFailure {
+                _bannerMessage.value = "Client download failed: ${it.localizedMessage}"
+            }
+        }
+    }
+
+    fun updateInstanceSettings(updated: GameInstance, bannerMessage: String? = null) {
+        viewModelScope.launch {
+            repository.saveGameInstance(updated)
+                .onSuccess {
+                    if (!bannerMessage.isNullOrBlank()) {
+                        _bannerMessage.value = bannerMessage
+                    }
+                }
+                .onFailure {
+                    _bannerMessage.value = it.localizedMessage ?: "Failed to update instance settings"
+                }
+        }
     }
 
     fun importJavaRuntime(majorVersion: Int, uri: Uri) {
