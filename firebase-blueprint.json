@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated ICE Launcher user profile and global optimization preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1..60 chars)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional user email isolated to owner."
+        },
+        "activeInstanceId": {
+          "type": "string",
+          "description": "Optional currently selected game instance document ID."
+        },
+        "activePerformanceProfile": {
+          "type": "string",
+          "enum": ["ULTRA_LIGHTWEIGHT", "BALANCED", "PERFORMANCE", "CUSTOM"],
+          "description": "Active ICE Core performance profile."
+        },
+        "preferredGraphicsBackend": {
+          "type": "string",
+          "enum": ["AUTO", "MOBILEGLUES", "GL4ES", "ZINK_TURNIP", "ANGLE", "VIRGL"],
+          "description": "Default graphics translation backend."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "activePerformanceProfile",
+        "preferredGraphicsBackend",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameInstance": {
+      "title": "GameInstance",
+      "description": "Isolated Minecraft Java Edition instance configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "minecraftVersion": { "type": "string" },
+        "modLoader": {
+          "type": "string",
+          "enum": ["VANILLA", "FABRIC", "FORGE", "NEOFORGE", "QUILT"]
+        },
+        "loaderVersion": { "type": "string" },
+        "javaVersion": { "type": "integer" },
+        "graphicsBackend": {
+          "type": "string",
+          "enum": ["AUTO", "MOBILEGLUES", "GL4ES", "ZINK_TURNIP", "ANGLE", "VIRGL"]
+        },
+        "graphicsProfile": {
+          "type": "string",
+          "enum": ["COMPATIBILITY", "BALANCED", "PERFORMANCE", "EXPERIMENTAL"]
+        },
+        "allocatedRamMb": { "type": "integer" },
+        "resolutionScalePercent": { "type": "integer" },
+        "jvmArgs": { "type": "string" },
+        "controlLayoutId": { "type": "string" },
+        "installed": { "type": "boolean" },
+        "lastPlayedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "minecraftVersion",
+        "modLoader",
+        "loaderVersion",
+        "javaVersion",
+        "graphicsBackend",
+        "graphicsProfile",
+        "allocatedRamMb",
+        "resolutionScalePercent",
+        "jvmArgs",
+        "controlLayoutId",
+        "installed",
+        "lastPlayedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ControlLayout": {
+      "title": "ControlLayout",
+      "description": "Touch Control Studio layout configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "presetType": {
+          "type": "string",
+          "enum": ["DEFAULT", "COMPACT", "MINIMAL", "PVP", "SURVIVAL", "CREATIVE", "CUSTOM"]
+        },
+        "leftHanded": { "type": "boolean" },
+        "joystickMode": {
+          "type": "string",
+          "enum": ["FIXED", "FLOATING", "DYNAMIC"]
+        },
+        "cameraSensitivity": { "type": "number" },
+        "mouseSensitivity": { "type": "number" },
+        "touchAcceleration": { "type": "boolean" },
+        "globalOpacity": { "type": "number" },
+        "buttonsJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "presetType",
+        "leftHanded",
+        "joystickMode",
+        "cameraSensitivity",
+        "mouseSensitivity",
+        "touchAcceleration",
+        "globalOpacity",
+        "buttonsJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedServer": {
+      "title": "SavedServer",
+      "description": "Saved Minecraft Java Edition multiplayer server entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "port": { "type": "integer" },
+        "groupName": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "lastJoinedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "address",
+        "port",
+        "groupName",
+        "favorite",
+        "lastJoinedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedSkin": {
+      "title": "SavedSkin",
+      "description": "Skin Studio saved skin metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "modelType": {
+          "type": "string",
+          "enum": ["CLASSIC", "SLIM"]
+        },
+        "localFileName": { "type": "string" },
+        "activeOnProfile": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "modelType",
+        "localFileName",
+        "activeOnProfile",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CrashDiagnosticRecord": {
+      "title": "CrashDiagnosticRecord",
+      "description": "Crash diagnosis and AI analysis report.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "instanceName": { "type": "string" },
+        "minecraftVersion": { "type": "string" },
+        "javaVersion": { "type": "integer" },
+        "graphicsBackend": { "type": "string" },
+        "category": { "type": "string" },
+        "summary": { "type": "string" },
+        "recommendation": { "type": "string" },
+        "aiModelUsed": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "instanceName",
+        "minecraftVersion",
+        "javaVersion",
+        "graphicsBackend",
+        "category",
+        "summary",
+        "recommendation",
+        "aiModelUsed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and global launcher preferences."
+    },
+    "/users/{userId}/instances/{instanceId}": {
+      "schema": { "$ref": "#/entities/GameInstance" },
+      "description": "Owner-only isolated Minecraft Java instance configurations."
+    },
+    "/users/{userId}/controlLayouts/{layoutId}": {
+      "schema": { "$ref": "#/entities/ControlLayout" },
+      "description": "Owner-only Touch Control Studio layouts."
+    },
+    "/users/{userId}/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/SavedServer" },
+      "description": "Owner-only saved Minecraft multiplayer servers."
+    },
+    "/users/{userId}/skins/{skinId}": {
+      "schema": { "$ref": "#/entities/SavedSkin" },
+      "description": "Owner-only Skin Studio saved skins."
+    },
+    "/users/{userId}/diagnostics/{reportId}": {
+      "schema": { "$ref": "#/entities/CrashDiagnosticRecord" },
+      "description": "Owner-only crash diagnosis and AI analysis reports."
+    }
+  }
+}

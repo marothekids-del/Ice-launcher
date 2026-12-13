@@ -1,0 +1,6 @@
+{
+  "name": "ICE Launcher",
+  "description": "Native Android Minecraft Java Edition launcher powered by ICE Core with mod management, Touch Control Studio, AI crash diagnosis, and cloud instance sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,276 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPerformanceProfile(val) {
+      return val in ['ULTRA_LIGHTWEIGHT', 'BALANCED', 'PERFORMANCE', 'CUSTOM'];
+    }
+
+    function isValidGraphicsBackend(val) {
+      return val in ['AUTO', 'MOBILEGLUES', 'GL4ES', 'ZINK_TURNIP', 'ANGLE', 'VIRGL'];
+    }
+
+    function isValidGraphicsProfile(val) {
+      return val in ['COMPATIBILITY', 'BALANCED', 'PERFORMANCE', 'EXPERIMENTAL'];
+    }
+
+    function isValidModLoader(val) {
+      return val in ['VANILLA', 'FABRIC', 'FORGE', 'NEOFORGE', 'QUILT'];
+    }
+
+    function isValidPresetType(val) {
+      return val in ['DEFAULT', 'COMPACT', 'MINIMAL', 'PVP', 'SURVIVAL', 'CREATIVE', 'CUSTOM'];
+    }
+
+    function isValidJoystickMode(val) {
+      return val in ['FIXED', 'FLOATING', 'DYNAMIC'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('activeInstanceId' in data) || (data.activeInstanceId is string && data.activeInstanceId.size() <= 128)) &&
+             data.activePerformanceProfile is string && isValidPerformanceProfile(data.activePerformanceProfile) &&
+             data.preferredGraphicsBackend is string && isValidGraphicsBackend(data.preferredGraphicsBackend);
+    }
+
+    function isValidGameInstance(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+             data.minecraftVersion is string && data.minecraftVersion.size() >= 1 && data.minecraftVersion.size() <= 32 &&
+             data.modLoader is string && isValidModLoader(data.modLoader) &&
+             data.loaderVersion is string && data.loaderVersion.size() <= 40 &&
+             data.javaVersion is int && data.javaVersion in [8, 17, 21, 25] &&
+             data.graphicsBackend is string && isValidGraphicsBackend(data.graphicsBackend) &&
+             data.graphicsProfile is string && isValidGraphicsProfile(data.graphicsProfile) &&
+             data.allocatedRamMb is int && data.allocatedRamMb >= 512 && data.allocatedRamMb <= 16384 &&
+             data.resolutionScalePercent is int && data.resolutionScalePercent >= 50 && data.resolutionScalePercent <= 100 &&
+             data.jvmArgs is string && data.jvmArgs.size() <= 512 &&
+             data.controlLayoutId is string && data.controlLayoutId.size() <= 128 &&
+             data.installed is bool &&
+             data.lastPlayedAt is int && data.lastPlayedAt >= 0;
+    }
+
+    function isValidControlLayout(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+             data.presetType is string && isValidPresetType(data.presetType) &&
+             data.leftHanded is bool &&
+             data.joystickMode is string && isValidJoystickMode(data.joystickMode) &&
+             (data.cameraSensitivity is number) && data.cameraSensitivity >= 0.1 && data.cameraSensitivity <= 5.0 &&
+             (data.mouseSensitivity is number) && data.mouseSensitivity >= 0.1 && data.mouseSensitivity <= 5.0 &&
+             data.touchAcceleration is bool &&
+             (data.globalOpacity is number) && data.globalOpacity >= 0.1 && data.globalOpacity <= 1.0 &&
+             data.buttonsJson is string && data.buttonsJson.size() <= 32768;
+    }
+
+    function isValidSavedServer(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+             data.address is string && data.address.size() >= 1 && data.address.size() <= 128 &&
+             data.port is int && data.port >= 1 && data.port <= 65535 &&
+             data.groupName is string && data.groupName.size() <= 40 &&
+             data.favorite is bool &&
+             data.lastJoinedAt is int && data.lastJoinedAt >= 0;
+    }
+
+    function isValidSavedSkin(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 48 &&
+             data.modelType is string && data.modelType in ['CLASSIC', 'SLIM'] &&
+             data.localFileName is string && data.localFileName.size() >= 1 && data.localFileName.size() <= 128 &&
+             data.activeOnProfile is bool;
+    }
+
+    function isValidCrashDiagnosticRecord(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.instanceName is string && data.instanceName.size() >= 1 && data.instanceName.size() <= 64 &&
+             data.minecraftVersion is string && data.minecraftVersion.size() >= 1 && data.minecraftVersion.size() <= 32 &&
+             data.javaVersion is int && data.javaVersion in [8, 17, 21, 25] &&
+             data.graphicsBackend is string && data.graphicsBackend.size() >= 1 && data.graphicsBackend.size() <= 32 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 2000 &&
+             data.recommendation is string && data.recommendation.size() >= 1 && data.recommendation.size() <= 4000 &&
+             data.aiModelUsed is string && data.aiModelUsed.size() <= 64;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'activePerformanceProfile', 'preferredGraphicsBackend', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'activeInstanceId', 'activePerformanceProfile', 'preferredGraphicsBackend', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeInstanceId', 'activePerformanceProfile', 'preferredGraphicsBackend', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /instances/{instanceId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(instanceId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(instanceId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'minecraftVersion', 'modLoader', 'loaderVersion', 'javaVersion', 'graphicsBackend', 'graphicsProfile', 'allocatedRamMb', 'resolutionScalePercent', 'jvmArgs', 'controlLayoutId', 'installed', 'lastPlayedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'minecraftVersion', 'modLoader', 'loaderVersion', 'javaVersion', 'graphicsBackend', 'graphicsProfile', 'allocatedRamMb', 'resolutionScalePercent', 'jvmArgs', 'controlLayoutId', 'installed', 'lastPlayedAt', 'createdAt', 'updatedAt']) &&
+                         isValidGameInstance(incoming()) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(instanceId) &&
+                         isValidGameInstance(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'minecraftVersion', 'modLoader', 'loaderVersion', 'javaVersion', 'graphicsBackend', 'graphicsProfile', 'allocatedRamMb', 'resolutionScalePercent', 'jvmArgs', 'controlLayoutId', 'installed', 'lastPlayedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(instanceId);
+      }
+
+      match /controlLayouts/{layoutId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(layoutId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(layoutId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'presetType', 'leftHanded', 'joystickMode', 'cameraSensitivity', 'mouseSensitivity', 'touchAcceleration', 'globalOpacity', 'buttonsJson', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'presetType', 'leftHanded', 'joystickMode', 'cameraSensitivity', 'mouseSensitivity', 'touchAcceleration', 'globalOpacity', 'buttonsJson', 'createdAt', 'updatedAt']) &&
+                         isValidControlLayout(incoming()) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(layoutId) &&
+                         isValidControlLayout(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'presetType', 'leftHanded', 'joystickMode', 'cameraSensitivity', 'mouseSensitivity', 'touchAcceleration', 'globalOpacity', 'buttonsJson', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(layoutId);
+      }
+
+      match /servers/{serverId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(serverId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(serverId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'address', 'port', 'groupName', 'favorite', 'lastJoinedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'address', 'port', 'groupName', 'favorite', 'lastJoinedAt', 'createdAt', 'updatedAt']) &&
+                         isValidSavedServer(incoming()) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(serverId) &&
+                         isValidSavedServer(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'port', 'groupName', 'favorite', 'lastJoinedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(serverId);
+      }
+
+      match /skins/{skinId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(skinId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(skinId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'modelType', 'localFileName', 'activeOnProfile', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'modelType', 'localFileName', 'activeOnProfile', 'createdAt', 'updatedAt']) &&
+                         isValidSavedSkin(incoming()) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(skinId) &&
+                         isValidSavedSkin(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'modelType', 'localFileName', 'activeOnProfile', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(skinId);
+      }
+
+      match /diagnostics/{reportId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(reportId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(reportId) &&
+                         incoming().keys().hasAll(['userId', 'instanceName', 'minecraftVersion', 'javaVersion', 'graphicsBackend', 'category', 'summary', 'recommendation', 'aiModelUsed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'instanceName', 'minecraftVersion', 'javaVersion', 'graphicsBackend', 'category', 'summary', 'recommendation', 'aiModelUsed', 'createdAt', 'updatedAt']) &&
+                         isValidCrashDiagnosticRecord(incoming()) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(reportId) &&
+                         isValidCrashDiagnosticRecord(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['recommendation', 'aiModelUsed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reportId);
+      }
+    }
+  }
+}

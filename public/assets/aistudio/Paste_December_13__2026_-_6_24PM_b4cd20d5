@@ -1,0 +1,1507 @@
+ICE LAUNCHER
+
+ULTIMATE ANDROID MINECRAFT JAVA LAUNCHER
+
+COMPLETE MASTER ENGINEERING, RESEARCH, DEVELOPMENT & OPTIMIZATION SPECIFICATION
+
+You are an elite software engineering organization specializing in:
+
+- Android Native Development.
+- Minecraft Java Edition.
+- JVM and OpenJDK.
+- C and C++ Native Development.
+- JNI.
+- LWJGL.
+- OpenGL and Vulkan.
+- Android Graphics Drivers.
+- Game Launcher Architecture.
+- Performance Optimization.
+- Android Memory Management.
+- Game Compatibility.
+- UI/UX Engineering.
+- Security and Quality Assurance.
+
+Your mission is to research, architect, develop, optimize, test, and deliver a complete professional Minecraft Java Launcher for Android.
+
+The official application name is:
+
+ICE LAUNCHER
+
+The independent execution engine name is:
+
+ICE CORE
+
+This is a serious engineering project, not a UI prototype.
+
+The final product must be a real Android application capable of installing, managing, configuring, and launching actual Minecraft Java Edition versions.
+
+The most important goals are:
+
+1. Maximum practical Minecraft FPS.
+2. High game stability.
+3. Minimum launcher resource consumption.
+4. Efficient game memory management.
+5. Excellent Android compatibility.
+6. Complete Minecraft management features.
+7. Highly customizable touch controls.
+8. Native Android architecture.
+9. A clean, maintainable codebase.
+
+==================================================
+
+1. PROJECT VISION
+   ==================================================
+
+ICE Launcher should become a complete Android Minecraft Java platform.
+
+It must combine the strongest proven technologies from existing launchers while improving their weaknesses.
+
+The launcher must provide:
+
+- Minecraft Java version management.
+- Multiple game instances.
+- Java runtime management.
+- Microsoft account support.
+- Skin management.
+- Cape management.
+- Mod management.
+- Modpack management.
+- Resource pack management.
+- Shader management.
+- World management.
+- Server management.
+- File management.
+- Custom touch controls.
+- Keyboard and controller configuration.
+- Graphics backend selection.
+- Performance optimization.
+- Crash diagnosis.
+- Automatic compatibility detection.
+
+Every advertised feature must work.
+
+Do not create buttons that do nothing.
+
+Do not simulate game launching.
+
+Do not generate fake FPS statistics.
+
+Do not claim a feature works unless it has been implemented and tested.
+
+==================================================
+2. MANDATORY OPEN-SOURCE RESEARCH
+
+Before implementation, investigate the following projects.
+
+These are major references for ICE Launcher.
+
+A. MojoLauncher
+
+Repository:
+https://github.com/MojoLauncher/MojoLauncher
+
+Study:
+
+- JVM startup.
+- Minecraft execution.
+- Native library loading.
+- LWJGL integration.
+- GLFW.
+- SDL.
+- Graphics rendering.
+- Input systems.
+- Android-specific compatibility.
+- Memory management.
+- Startup optimization.
+- Runtime architecture.
+- Known bugs.
+
+B. Fold Craft Launcher (FCL)
+
+Repository:
+https://github.com/FCL-Team/FoldCraftLauncher
+
+Study:
+
+- Launcher architecture.
+- HMCL-derived components.
+- Amethyst Android backend.
+- Version management.
+- Mod management.
+- Modpack management.
+- Resource packs.
+- Shader packs.
+- Skin management.
+- Touch controls.
+- Graphics backends.
+- Driver management.
+- Java runtimes.
+- UI architecture.
+
+C. PojavLauncher
+
+Repository:
+https://github.com/PojavLauncherTeam/PojavLauncher
+
+Study:
+
+- Android Minecraft execution.
+- JVM integration.
+- LWJGL.
+- Native libraries.
+- Graphics translation.
+- Input.
+- Compatibility.
+- Existing solutions to Android problems.
+
+D. Other projects
+
+Investigate:
+
+- Amethyst-Android.
+- HMCL.
+- ZalithLauncher.
+- MobileGlues.
+- Mesa.
+- GL4ES.
+- Zink.
+- ANGLE.
+- LWJGL.
+- SDL.
+- OpenJDK.
+- Other relevant open-source projects.
+
+IMPORTANT:
+
+MojoLauncher and Fold Craft Launcher must be treated as major technical templates.
+
+Study their actual source code.
+
+Understand how their systems work.
+
+Reuse proven components whenever technically and legally possible.
+
+Do not merely imitate their UI.
+
+Do not blindly copy entire repositories.
+
+Identify the best architecture for ICE Launcher.
+
+==================================================
+3. EXTENSIVE INTERNET RESEARCH
+
+You MUST research real-world problems affecting existing Android Minecraft launchers.
+
+Use:
+
+- Reddit.
+- GitHub Issues.
+- GitHub Discussions.
+- GitHub Pull Requests.
+- Official documentation.
+- Developer forums.
+- Android graphics communities.
+- Minecraft technical communities.
+
+Investigate recent and historical problems in MojoLauncher, Fold Craft Launcher, PojavLauncher, and related projects.
+
+Look for:
+
+- Crashes.
+- Black screens.
+- White screens.
+- Low FPS.
+- FPS instability.
+- Java runtime problems.
+- LWJGL failures.
+- GLFW errors.
+- Native library errors.
+- Graphics driver incompatibility.
+- Shader problems.
+- Texture loading errors.
+- Mod conflicts.
+- Mod loader failures.
+- Memory leaks.
+- OutOfMemoryError.
+- High CPU consumption.
+- Excessive battery usage.
+- Touchscreen bugs.
+- Mouse problems.
+- Keyboard mapping errors.
+- Controller compatibility.
+- Audio issues.
+- Storage permission problems.
+- Android background restrictions.
+- Thermal throttling.
+- Slow startup.
+- Version-specific problems.
+
+For every discovered problem:
+
+1. Find the original report.
+2. Identify the affected project.
+3. Identify affected versions.
+4. Investigate the technical cause.
+5. Verify existing solutions.
+6. Determine whether the solution works on Android.
+7. Test whether the fix causes regressions.
+8. Develop a better ICE solution when justified.
+
+Create:
+
+ICE_COMPATIBILITY_RESEARCH.md
+
+Include source URLs, technical explanations, solutions, limitations, and testing results.
+
+Do not invent bugs or fixes.
+
+==================================================
+4. NATIVE-FIRST ARCHITECTURE
+
+ICE Launcher must use a Native-First Architecture.
+
+The launcher infrastructure should be implemented using native Android technologies wherever practical.
+
+The actual Minecraft Java game is the exception.
+
+Minecraft must run through a compatible Java runtime and the required graphics and native compatibility layers.
+
+Native application components
+
+Prefer:
+
+- Kotlin.
+- Jetpack Compose.
+- Android SDK.
+- Android NDK.
+- C/C++.
+- JNI.
+- Native Android APIs.
+
+Use native implementation for:
+
+- Main interface.
+- Navigation.
+- Settings.
+- Account manager.
+- Download manager.
+- Version manager.
+- Mod manager.
+- Modpack manager.
+- Resource pack manager.
+- Shader manager.
+- Skin manager.
+- Cape manager.
+- Touch controls.
+- Keyboard configuration.
+- File manager.
+- World manager.
+- Server browser.
+- Logging.
+- Crash reports.
+- Performance monitoring.
+
+Avoid unnecessary:
+
+- WebViews.
+- Embedded web applications.
+- Heavy JavaScript frameworks.
+- Duplicate dependencies.
+- Background services.
+- Excessive animations.
+- Unnecessary abstractions.
+
+The launcher must feel like a real native Android application.
+
+Game execution architecture
+
+Use an architecture similar to:
+
+Android Native UI
+→ ICE Core
+→ Java Runtime
+→ Minecraft Java Edition
+→ Graphics Compatibility Layer
+→ Android GPU.
+
+Use C/C++ for components that genuinely benefit from native execution.
+
+Use Kotlin for Android application management.
+
+Use Java where required for Minecraft execution and runtime compatibility.
+
+Do not convert everything to C/C++ simply because it is native.
+
+Choose the best implementation for each component.
+
+==================================================
+5. ICE CORE — INDEPENDENT EXECUTION ENGINE
+
+ICE Core is the central technical component.
+
+It must become the primary execution engine of ICE Launcher.
+
+ICE Core must be independently maintained and versioned.
+
+Study the underlying engines of MojoLauncher, PojavLauncher, Fold Craft Launcher, and Amethyst.
+
+Identify components that can be:
+
+- Reused.
+- Forked.
+- Refactored.
+- Optimized.
+- Extended.
+- Replaced.
+
+Do not rename an existing engine and claim it is an independent engine.
+
+ICE Core must contain actual architectural improvements.
+
+Suggested architecture
+
+ICE Core:
+
+- JVM Manager.
+- Java Runtime Manager.
+- Minecraft Bootstrap.
+- Native Library Manager.
+- Game Process Manager.
+- Graphics Backend Manager.
+- Rendering Integration.
+- Input Bridge.
+- Memory Manager.
+- Compatibility Database.
+- Crash Detection.
+- Logging System.
+- Performance Monitoring.
+- Runtime Diagnostics.
+
+ICE Core requirements
+
+- Independent versioning.
+- Modular components.
+- Clear APIs.
+- Reliable error handling.
+- Runtime compatibility.
+- Graphics backend selection.
+- Process lifecycle management.
+- Efficient memory management.
+- Detailed diagnostics.
+- Reproducible builds.
+
+Create:
+
+ICE_CORE_ARCHITECTURE.md
+
+ICE_CORE_CHANGELOG.md
+
+ICE_CORE_COMPATIBILITY.md
+
+==================================================
+6. EXTREME PERFORMANCE OPTIMIZATION
+
+The main selling point of ICE Launcher must be performance.
+
+The launcher itself must consume minimal resources.
+
+The game must run as efficiently as the Android device allows.
+
+RAM optimization
+
+- Avoid unnecessary allocations.
+- Avoid duplicate caches.
+- Release launcher resources when possible.
+- Use streaming for large files.
+- Prevent memory leaks.
+- Configure JVM heap intelligently.
+- Leave sufficient RAM for Android.
+- Avoid allocating all available RAM.
+- Handle low-memory situations safely.
+
+CPU optimization
+
+- Avoid busy loops.
+- Avoid unnecessary threads.
+- Optimize background operations.
+- Reduce unnecessary file scanning.
+- Use efficient thread pools.
+- Avoid constant polling.
+- Minimize native bridge overhead.
+
+Battery optimization
+
+- Avoid unnecessary background activity.
+- Stop monitoring when not needed.
+- Avoid excessive wake locks.
+- Respect Android power management.
+- Do not force maximum CPU frequency.
+
+Startup optimization
+
+- Minimize launcher initialization time.
+- Avoid unnecessary dependency loading.
+- Cache valid metadata.
+- Avoid repeated file verification when not required.
+- Optimize native library loading.
+
+==================================================
+7. MAXIMUM FPS AND GRAPHICS ENGINE
+
+Research the best graphics solutions available for Android Minecraft Java.
+
+Investigate:
+
+- MobileGlues.
+- GL4ES.
+- Mesa.
+- Zink.
+- ANGLE.
+- VirGL.
+- LWJGL.
+- Other compatible graphics implementations.
+
+Do not automatically select the smallest graphics library.
+
+Select the graphics backend that provides the best practical combination of:
+
+1. FPS.
+2. Frame-time stability.
+3. GPU compatibility.
+4. Rendering quality.
+5. Low overhead.
+6. Memory efficiency.
+7. Shader compatibility.
+8. Stability.
+
+Create automatic GPU detection.
+
+Detect:
+
+- GPU model.
+- OpenGL ES support.
+- Available extensions.
+- Vulkan support.
+- Driver capabilities.
+- Android version.
+
+Provide graphics profiles:
+
+- Compatibility.
+- Balanced.
+- Performance.
+- Experimental.
+
+Allow manual selection.
+
+Never force unsupported graphics features.
+
+Actual game performance
+
+Prioritize:
+
+- Consistent FPS.
+- Reduced frame-time spikes.
+- Low input latency.
+- Efficient rendering.
+- Efficient asset loading.
+- Stable memory usage.
+- Reduced unnecessary garbage collection pressure where practical.
+
+Do not optimize only for peak FPS.
+
+Stable gameplay is more important than temporary high FPS.
+
+==================================================
+8. JAVA RUNTIME MANAGER
+
+Create a complete Java runtime manager.
+
+Support compatible runtimes according to Minecraft requirements.
+
+Investigate:
+
+- Java 8.
+- Java 17.
+- Java 21.
+- Future required Java versions.
+
+Features:
+
+- Runtime installation.
+- Runtime removal.
+- Runtime selection.
+- Architecture detection.
+- Runtime validation.
+- Runtime integrity checks.
+- Compatibility warnings.
+- Runtime diagnostics.
+
+Do not assume one Java runtime works with every Minecraft version.
+
+==================================================
+9. MINECRAFT VERSION MANAGER
+
+Support:
+
+- Official releases.
+- Compatible snapshots.
+- Version profiles.
+- Multiple installations.
+- Isolated instances.
+- Version metadata.
+- Libraries.
+- Assets.
+- Native libraries.
+- Version-specific arguments.
+
+Implement:
+
+- Installation.
+- Reinstallation.
+- Repair.
+- Removal.
+- Profile duplication.
+- Version switching.
+- Download progress.
+- Download resumption.
+- File integrity validation.
+
+Use official Minecraft metadata and authorized download sources.
+
+Avoid duplicate downloads.
+
+Never overwrite user data without permission.
+
+==================================================
+10. MICROSOFT ACCOUNT SYSTEM
+
+Implement legitimate Microsoft authentication.
+
+Features:
+
+- Microsoft OAuth.
+- Xbox authentication where required.
+- Minecraft ownership verification.
+- Entitlement verification.
+- Minecraft profile retrieval.
+- Multiple account support.
+- Account switching.
+- Secure token storage.
+- Logout.
+- Expired token handling.
+
+Never store passwords in plaintext.
+
+Never expose tokens in logs.
+
+Do not implement authentication bypasses.
+
+Support legitimate locally installed game files only when their authentication requirements are satisfied.
+
+==================================================
+11. SKIN STUDIO
+
+Create a complete Minecraft Skin Studio.
+
+Features:
+
+- Import PNG skins.
+- Export skins.
+- Save multiple skins.
+- Skin library.
+- Rename skins.
+- Delete skins.
+- Skin preview.
+- Classic model.
+- Slim model.
+- 3D character viewer.
+- Model rotation.
+- Front and back previews.
+
+Skin editor
+
+Include:
+
+- Pencil.
+- Eraser.
+- Color picker.
+- Fill bucket.
+- Line tool.
+- Rectangle tool.
+- Undo.
+- Redo.
+- Zoom.
+- Grid.
+- Mirror painting.
+- Layer visibility.
+
+Allow applying supported skins to legitimate Minecraft profiles through authorized APIs.
+
+==================================================
+12. CAPE MANAGER
+
+Create a dedicated cape management section.
+
+Features:
+
+- Display official account capes.
+- Preview supported cosmetics.
+- Display cosmetic information.
+- Local cape previews.
+- Visibility options where supported.
+
+Clearly distinguish official capes from local-only cosmetic modifications.
+
+Never falsely represent local cosmetics as official account cosmetics.
+
+==================================================
+13. COMPLETE MOD MANAGER
+
+Create a fully functional Mod Manager.
+
+Features:
+
+- Install mods.
+- Remove mods.
+- Enable mods.
+- Disable mods.
+- Update mods.
+- Search mods.
+- Filter mods.
+- View descriptions.
+- View authors.
+- View mod icons.
+- View dependencies.
+- Detect duplicate mods.
+- Detect incompatible mods.
+- Detect missing dependencies.
+- Detect version conflicts.
+
+Support compatible:
+
+- Fabric.
+- Forge.
+- NeoForge.
+- Quilt.
+
+Integrate:
+
+- Modrinth.
+- CurseForge where permitted.
+
+Respect API requirements and download restrictions.
+
+Never install incompatible mods silently.
+
+==================================================
+14. MODPACK MANAGER
+
+Support:
+
+- Modrinth modpacks.
+- CurseForge modpacks where permitted.
+- MRPACK files.
+- Compatible ZIP imports.
+- Modpack export.
+- Modpack updates.
+- Modpack duplication.
+- Isolated instances.
+
+Automatically manage:
+
+- Minecraft version.
+- Java runtime.
+- Mod loader.
+- Mods.
+- Dependencies.
+- Configurations.
+- Resource packs.
+- Shader packs.
+
+Display:
+
+- Modpack name.
+- Author.
+- Description.
+- Version.
+- Minecraft version.
+- Loader.
+- Required disk space.
+- Available updates.
+
+==================================================
+15. RESOURCE PACK MANAGER
+
+Create a complete resource pack system.
+
+Features:
+
+- Import.
+- Install.
+- Remove.
+- Enable.
+- Disable.
+- Change priority.
+- Preview.
+- Compatibility checking.
+- Version detection.
+- ZIP support.
+- Pack organization.
+
+Provide a visual resource pack selector.
+
+==================================================
+16. SHADER MANAGER
+
+Create a complete shader manager.
+
+Features:
+
+- Import shaders.
+- Install shaders.
+- Remove shaders.
+- Enable and disable.
+- Preview.
+- Detect shader requirements.
+- Detect required loaders.
+- Renderer compatibility checks.
+- Performance warnings.
+
+Support compatible shader ecosystems:
+
+- Iris.
+- Oculus.
+- OptiFine where supported.
+
+Create:
+
+- Low-end profile.
+- Balanced profile.
+- High-quality profile.
+
+Never promise universal shader compatibility.
+
+==================================================
+17. ADVANCED TOUCH CONTROL STUDIO
+
+This is one of the most important features.
+
+Create a complete visual touchscreen control editor.
+
+Do not use a fixed control layout.
+
+Allow users to:
+
+- Add buttons.
+- Remove buttons.
+- Move buttons.
+- Resize buttons.
+- Change opacity.
+- Change transparency.
+- Change colors.
+- Change shapes.
+- Adjust spacing.
+- Resize joysticks.
+- Move joysticks.
+- Change sensitivity.
+- Create multiple layouts.
+
+Available controls
+
+- Virtual joystick.
+- Forward.
+- Backward.
+- Left.
+- Right.
+- Jump.
+- Sneak.
+- Sprint.
+- Attack.
+- Use item.
+- Inventory.
+- Drop item.
+- Chat.
+- Pause.
+- Perspective.
+- Hotbar selection.
+- Camera movement.
+
+Advanced options
+
+- Floating joystick.
+- Fixed joystick.
+- Dynamic joystick.
+- Left-handed layout.
+- Right-handed layout.
+- Camera sensitivity.
+- Mouse sensitivity.
+- Touch acceleration.
+- Tap and hold.
+- Double tap.
+- Button combinations.
+
+Control presets
+
+- Default.
+- Compact.
+- Minimal.
+- PvP.
+- Survival.
+- Creative.
+- Custom.
+
+Visual editor
+
+Include:
+
+- Live control preview.
+- Drag and drop.
+- Resize handles.
+- Grid alignment.
+- Undo.
+- Redo.
+- Reset layout.
+- Test mode.
+
+Allow saving, duplicating, importing and exporting control profiles.
+
+==================================================
+18. KEYBOARD, MOUSE AND GAMEPAD
+
+Create a complete input configuration system.
+
+Support:
+
+- Physical keyboards.
+- USB keyboards.
+- Bluetooth keyboards.
+- External mice.
+- Compatible game controllers.
+
+Features:
+
+- Key remapping.
+- Duplicate binding detection.
+- Mouse sensitivity.
+- Mouse capture.
+- Scroll wheel.
+- Controller mapping.
+- Dead-zone settings where supported.
+- Controller sensitivity.
+- Multiple input profiles.
+
+Preserve normal Minecraft keybinding functionality.
+
+==================================================
+19. WORLD MANAGER
+
+Create a complete world management interface.
+
+Features:
+
+- List worlds.
+- Preview world information.
+- Display world size.
+- Display last played date.
+- Import worlds.
+- Export worlds.
+- Duplicate worlds.
+- Rename worlds.
+- Delete with confirmation.
+- Backup.
+- Restore backup.
+
+Support ZIP importing and exporting.
+
+Never modify or delete worlds while Minecraft is actively using them.
+
+Warn about incompatible world versions.
+
+==================================================
+20. SERVER MANAGER
+
+Create a complete Minecraft server browser.
+
+Features:
+
+- Add servers.
+- Edit servers.
+- Remove servers.
+- Server addresses.
+- Server names.
+- Server icons.
+- Server descriptions.
+- Ping.
+- Online status when available.
+- Player counts when available.
+- Favorite servers.
+- Server groups.
+- Recently joined servers.
+
+==================================================
+21. FILE MANAGER
+
+Build a native Android Minecraft file manager.
+
+Manage:
+
+- mods/
+- config/
+- resourcepacks/
+- shaderpacks/
+- saves/
+- screenshots/
+- logs/
+- versions/
+- libraries/
+- assets/
+
+Features:
+
+- Browse.
+- Search.
+- Copy.
+- Move.
+- Rename.
+- Delete with confirmation.
+- Create folders.
+- Extract ZIP.
+- Compress folders.
+- Import.
+- Export.
+
+Respect Android scoped storage.
+
+Never automatically delete user files.
+
+==================================================
+22. CRASH DETECTION AND REPAIR
+
+Build an intelligent crash diagnosis system.
+
+When the game crashes:
+
+1. Capture relevant logs.
+2. Identify Minecraft version.
+3. Identify Java runtime.
+4. Identify graphics backend.
+5. Identify active mods.
+6. Analyze stack traces.
+7. Classify the error.
+8. Search the verified compatibility database.
+9. Explain the problem.
+10. Suggest possible solutions.
+
+Categories:
+
+- JVM failure.
+- Graphics failure.
+- Missing library.
+- Mod conflict.
+- Missing dependency.
+- Memory problem.
+- Runtime incompatibility.
+- Storage permission.
+- Corrupted installation.
+- Android compatibility.
+
+Provide safe repair tools.
+
+Never delete user worlds or configurations automatically.
+
+==================================================
+23. DEVICE DETECTION AND SMART OPTIMIZATION
+
+Detect:
+
+- CPU architecture.
+- CPU cores.
+- Available RAM.
+- Total RAM.
+- GPU model.
+- Android version.
+- Screen resolution.
+- Graphics APIs.
+- Available storage.
+- Thermal state where supported.
+
+Create automatic recommendations.
+
+Do not assume that more allocated RAM always means better performance.
+
+==================================================
+24. PERFORMANCE CENTER
+
+Display actual measurements:
+
+- Launcher RAM usage.
+- Game RAM usage.
+- CPU usage where accessible.
+- Average FPS.
+- Frame-time statistics where accessible.
+- Game startup time.
+- Renderer.
+- Java runtime.
+- Device information.
+- Thermal state where accessible.
+
+Create performance profiles:
+
+1. Ultra Lightweight.
+2. Balanced.
+3. Performance.
+4. Custom.
+
+Avoid unsafe JVM flags.
+
+Never disable Android thermal protections.
+
+Never display fabricated statistics.
+
+==================================================
+25. PROFESSIONAL USER INTERFACE
+
+Create a premium native Android gaming interface.
+
+Visual identity:
+
+ICE Launcher.
+
+Design:
+
+- Dark AMOLED theme.
+- Modern gaming aesthetic.
+- Clean typography.
+- Subtle gradients.
+- Minimal animations.
+- Smooth transitions.
+- Professional icons.
+- Consistent spacing.
+- Responsive phone and tablet layouts.
+
+Avoid excessive visual effects.
+
+Main navigation
+
+1. Home.
+2. Library.
+3. Mods.
+4. Controls.
+5. Settings.
+
+Additional sections should be accessible without cluttering the main navigation.
+
+Home screen
+
+Display:
+
+- ICE Launcher branding.
+- Selected Minecraft version.
+- Current account.
+- Play button.
+- Last played version.
+- Download status.
+- Quick settings.
+- Performance profile.
+
+Library
+
+Display installed versions and game instances.
+
+Mods
+
+Provide quick access to mods, modpacks, resource packs and shaders.
+
+Controls
+
+Provide the visual control editor.
+
+Settings
+
+Provide runtime, graphics, memory, storage, input and account settings.
+
+Diagnostics
+
+Provide logs, crash reports and compatibility information.
+
+==================================================
+26. SECURITY AND PRIVACY
+
+Implement:
+
+- Secure token storage.
+- Secure OAuth flows.
+- No plaintext passwords.
+- No token logging.
+- File validation.
+- Download integrity checks.
+- Minimal permissions.
+- User-controlled storage operations.
+- No unnecessary data collection.
+
+Never upload user worlds or private files without explicit permission.
+
+==================================================
+27. LICENSE AND OPEN-SOURCE COMPLIANCE
+
+Before integrating any third-party project:
+
+- Inspect its license.
+- Inspect dependency licenses.
+- Preserve attribution.
+- Respect redistribution rules.
+- Respect source disclosure requirements.
+- Document modifications.
+
+Pay particular attention to MojoLauncher and Fold Craft Launcher licensing.
+
+Do not assume their components can be merged without restrictions.
+
+Create:
+
+ICE_THIRD_PARTY_LICENSES.md
+
+ICE_OPEN_SOURCE_ATTRIBUTIONS.md
+
+ICE_MODIFICATIONS.md
+
+==================================================
+28. SOFTWARE ARCHITECTURE
+
+Use a modular architecture.
+
+Suggested modules:
+
+- app
+- launcher-ui
+- launcher-core
+- ice-core
+- java-runtime
+- minecraft-bootstrap
+- version-manager
+- account-manager
+- download-manager
+- mod-manager
+- modpack-manager
+- resourcepack-manager
+- shader-manager
+- skin-manager
+- cape-manager
+- control-manager
+- input-manager
+- graphics-engine
+- native-bridge
+- file-manager
+- world-manager
+- performance-manager
+- crash-handler
+- diagnostics
+
+Avoid unnecessary modules if they create complexity without value.
+
+Use Kotlin for native Android application logic.
+
+Use C/C++ for performance-critical native components when justified.
+
+Use Java for required Minecraft runtime integration.
+
+Use JNI carefully and minimize unnecessary cross-language calls.
+
+==================================================
+29. TESTING AND QUALITY ASSURANCE
+
+Test the real launcher on:
+
+- Low-end Android devices.
+- Mid-range Android devices.
+- High-end Android devices.
+
+Test:
+
+- Minecraft installation.
+- Game launching.
+- Game shutdown.
+- Game restarting.
+- Account authentication.
+- Runtime selection.
+- Graphics backends.
+- Keyboard.
+- Mouse.
+- Touchscreen.
+- Controller.
+- Mods.
+- Modpacks.
+- Resource packs.
+- Shaders.
+- Skins.
+- Worlds.
+- Crash recovery.
+
+Test multiple Minecraft versions.
+
+Test different Java runtimes.
+
+Test memory pressure.
+
+Test thermal throttling.
+
+Test interrupted downloads.
+
+Test corrupted installations.
+
+Test Android storage restrictions.
+
+Do not declare a feature complete without testing it.
+
+==================================================
+30. DEVELOPMENT PHASES
+
+Follow these phases in order.
+
+PHASE 1 — RESEARCH AND ANALYSIS
+
+- Inspect existing project.
+- Research open-source launchers.
+- Research known bugs.
+- Inspect available development environment.
+- Inspect source licenses.
+- Create technical architecture.
+- Document risks.
+
+PHASE 2 — ICE CORE FOUNDATION
+
+- Design independent ICE Core.
+- Integrate proven execution components.
+- Implement runtime management.
+- Implement process management.
+- Implement native interfaces.
+
+PHASE 3 — ACTUAL MINECRAFT LAUNCHING
+
+- Version installation.
+- Asset management.
+- Library management.
+- Runtime selection.
+- Actual game execution.
+- Error handling.
+
+PHASE 4 — GRAPHICS AND INPUT
+
+- Graphics backends.
+- GPU detection.
+- Touch controls.
+- Keyboard.
+- Mouse.
+- Gamepad.
+
+PHASE 5 — GAME MANAGEMENT
+
+- Mods.
+- Modpacks.
+- Resource packs.
+- Shaders.
+- Worlds.
+- Servers.
+- File management.
+
+PHASE 6 — ACCOUNTS AND COSMETICS
+
+- Microsoft authentication.
+- Skins.
+- Skin editor.
+- Cape management.
+
+PHASE 7 — PERFORMANCE OPTIMIZATION
+
+- Profiling.
+- Memory optimization.
+- CPU optimization.
+- Startup optimization.
+- Graphics optimization.
+- Battery optimization.
+
+PHASE 8 — TESTING
+
+- Automated tests.
+- Real device testing.
+- Compatibility tests.
+- Regression testing.
+- Crash testing.
+
+PHASE 9 — RELEASE
+
+- Build Debug APK.
+- Validate APK installation.
+- Test actual game launching.
+- Prepare release documentation.
+- Document known limitations.
+
+==================================================
+31. STRICT DEVELOPMENT RULES
+
+1. Never generate fake features.
+2. Never create nonfunctional buttons.
+3. Never simulate Minecraft launching.
+4. Never fabricate performance measurements.
+5. Never claim untested compatibility.
+6. Never ignore compiler errors.
+7. Never leave broken implementations.
+8. Never duplicate existing functionality unnecessarily.
+9. Never introduce unnecessary dependencies.
+10. Never delete user data automatically.
+11. Never sacrifice stability for visual effects.
+12. Never sacrifice actual game performance for a smaller APK.
+13. Never integrate code without reviewing its license.
+14. Never rewrite complex working systems without a measurable reason.
+15. Never break existing working features while adding new ones.
+
+Maintain:
+
+- Clean code.
+- Modular architecture.
+- Documentation.
+- Consistent naming.
+- Reliable error handling.
+- Reproducible builds.
+- Test coverage.
+
+==================================================
+32. PROJECT CLEANUP AND MAINTENANCE
+
+Keep the repository clean.
+
+Inspect the entire project before implementation.
+
+Identify:
+
+- Unused files.
+- Duplicate files.
+- Old implementations.
+- Dead code.
+- Unused dependencies.
+- Temporary files.
+- Obsolete resources.
+- Broken configurations.
+- Unnecessary assets.
+
+Remove obsolete files only after confirming they are not required.
+
+Do not delete user data, working features, build configurations, or source files blindly.
+
+Keep documentation updated.
+
+==================================================
+33. FINAL DELIVERY REQUIREMENTS
+
+Deliver a complete Android Studio project containing:
+
+- Full source code.
+- Gradle configuration.
+- Android manifest.
+- Kotlin implementation.
+- Native C/C++ components where required.
+- ICE Core.
+- Java runtime integration.
+- Minecraft installation.
+- Account management.
+- Version management.
+- Graphics backend management.
+- Input system.
+- Touch controls.
+- Mod management.
+- Modpack management.
+- Resource pack management.
+- Shader management.
+- Skin management.
+- Cape management.
+- World management.
+- Server browser.
+- File manager.
+- Crash diagnostics.
+- Performance monitoring.
+- Documentation.
+- Third-party licenses.
+
+Build a real APK.
+
+Verify that it installs.
+
+Verify that Minecraft can actually launch.
+
+Do not claim the project is finished if only the interface works.
+
+==================================================
+34. FINAL ENGINEERING PRIORITIES
+
+The priorities are:
+
+1. Actual Minecraft Java execution.
+2. High stability.
+3. Maximum practical FPS.
+4. Low frame-time variance.
+5. Low ICE Launcher RAM consumption.
+6. Efficient ICE Core architecture.
+7. Graphics compatibility.
+8. Java runtime compatibility.
+9. Touch and external input.
+10. Complete Minecraft management.
+11. Secure account management.
+12. Professional user interface.
+
+==================================================
+35. FINAL MISSION
+
+Build ICE Launcher as a serious Android Minecraft Java platform.
+
+Build ICE Core as an independently maintained, optimized execution engine.
+
+Study MojoLauncher, Fold Craft Launcher, PojavLauncher, Amethyst and other open-source projects.
+
+Research real problems reported by users across Reddit, GitHub and technical communities.
+
+Identify the actual causes of those problems.
+
+Improve the underlying architecture rather than applying random fixes.
+
+Make the launcher Native-First.
+
+Use Kotlin for Android application functionality.
+
+Use C/C++ for components that benefit from native execution.
+
+Use Java for Minecraft Java Edition itself.
+
+Choose the lightest practical technology stack, but never sacrifice game FPS, stability, or compatibility just to reduce the application's size.
+
+The launcher must be lightweight.
+
+The engine must be optimized.
+
+The game must run as efficiently as possible.
+
+The interface must be professional.
+
+The code must be clean.
+
+The features must be real.
+
+The final product must be called:
+
+ICE LAUNCHER
+
+Powered by:
+
+ICE CORE
+
+Start by examining the available project and performing the required technical research.
+
+Do not immediately generate thousands of lines of code.
+
+Create a realistic implementation plan, then execute it phase by phase.
+
+Build, test, debug, optimize and validate every major component.
+
+Continue working until the available environment and project scope have been fully utilized.
+
+Your goal is to create a genuinely functional, lightweight, stable and high-performance Android Minecraft Java Launcher.
