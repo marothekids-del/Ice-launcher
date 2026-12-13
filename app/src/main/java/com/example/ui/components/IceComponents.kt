@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -61,6 +62,7 @@ import com.example.ui.theme.IceCrimson
 import com.example.ui.theme.IceCrimsonContainer
 import com.example.ui.theme.IceCyan
 import com.example.ui.theme.IceDeepBlue
+import com.example.ui.theme.IceGlacier
 import com.example.ui.theme.IceLoaderFabric
 import com.example.ui.theme.IceLoaderForge
 import com.example.ui.theme.IceLoaderNeoForge
@@ -70,7 +72,6 @@ import com.example.ui.theme.IceLoaderVanilla
 import com.example.ui.theme.IceMint
 import com.example.ui.theme.IceMintContainer
 import com.example.ui.theme.IceOutline
-import com.example.ui.theme.IceOutlineSubtle
 import com.example.ui.theme.IceSurface
 import com.example.ui.theme.IceSurfaceElevated
 import com.example.ui.theme.IceSurfaceHighest
@@ -116,9 +117,6 @@ fun IceSectionHeader(
     }
 }
 
-/**
- * Pure AMOLED charcoal card with crisp 1dp hairline border.
- */
 @Composable
 fun IcePanelCard(
     modifier: Modifier = Modifier,
@@ -138,7 +136,7 @@ fun IcePanelCard(
 }
 
 /**
- * Primary solid ice-blue CTA button with crisp dark foreground matching the reference UI.
+ * Primary pill-shaped lavender-purple CTA button matching the reference UI.
  */
 @Composable
 fun IceGradientPlayButton(
@@ -148,34 +146,41 @@ fun IceGradientPlayButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        color = if (enabled) IceCyan else IceSurfaceElevated,
-        contentColor = if (enabled) IceVoid else IceTextSecondary,
-        shape = shape,
-        border = if (enabled) null else BorderStroke(1.dp, IceOutline),
-        modifier = modifier.height(52.dp)
+    val shape = RoundedCornerShape(24.dp)
+    val brush = if (enabled) {
+        Brush.horizontalGradient(listOf(IceCyan, IceGlacier))
+    } else {
+        Brush.horizontalGradient(listOf(IceSurfaceElevated, IceSurfaceElevated))
+    }
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clip(shape)
+            .background(brush)
+            .border(
+                width = 1.dp,
+                color = if (enabled) IceCyan.copy(alpha = 0.65f) else IceOutline,
+                shape = shape
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) IceVoid else IceTextSecondary,
-                modifier = Modifier.size(20.dp)
+                tint = if (enabled) IceTextPrimary else IceTextSecondary,
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = if (enabled) IceVoid else IceTextSecondary,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) IceTextPrimary else IceTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -196,9 +201,9 @@ fun IceSecondaryButton(
         enabled = enabled,
         color = IceSurfaceElevated,
         contentColor = IceTextPrimary,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, IceOutline),
-        modifier = modifier.height(52.dp)
+        modifier = modifier.height(48.dp)
     ) {
         Row(
             modifier = Modifier
@@ -246,7 +251,7 @@ fun IceAvatarBadge(
         color = IceSurfaceElevated,
         shape = CircleShape,
         border = BorderStroke(1.dp, IceOutline),
-        modifier = modifier.size(40.dp)
+        modifier = modifier.size(38.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -265,7 +270,7 @@ fun IceIconSquareButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = IceTextPrimary,
-    containerColor: Color = IceSurface
+    containerColor: Color = IceSurfaceElevated
 ) {
     Surface(
         onClick = onClick,
@@ -295,7 +300,7 @@ fun IceToggleSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = IceVoid,
+            checkedThumbColor = IceTextPrimary,
             checkedTrackColor = IceCyan,
             checkedBorderColor = IceCyan,
             uncheckedThumbColor = IceTextSecondary,
@@ -317,7 +322,7 @@ fun IceStatusBadge(
         modifier = modifier,
         color = containerColor,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.25f))
+        border = BorderStroke(1.dp, color.copy(alpha = 0.3f))
     ) {
         Text(
             text = label,
@@ -366,7 +371,7 @@ fun IceSegmentedPillBar(
                         .background(if (selected) IceSurfaceHighest else Color.Transparent)
                         .border(
                             width = if (selected) 1.dp else 0.dp,
-                            color = if (selected) IceCyan.copy(alpha = 0.45f) else Color.Transparent,
+                            color = if (selected) IceCyan.copy(alpha = 0.5f) else Color.Transparent,
                             shape = RoundedCornerShape(10.dp)
                         )
                         .clickable { onSelect(idx) },
@@ -377,7 +382,7 @@ fun IceSegmentedPillBar(
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = if (selected) IceCyan else IceTextSecondary,
+                        color = if (selected) IceTextPrimary else IceTextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -593,7 +598,7 @@ fun ProcessSessionConsoleSheet(
                     if (!isOk) {
                         Button(
                             onClick = { onOpenDiagnostics(sessionState.logLines.joinToString("\n")) },
-                            colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceVoid),
+                            colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceTextPrimary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)

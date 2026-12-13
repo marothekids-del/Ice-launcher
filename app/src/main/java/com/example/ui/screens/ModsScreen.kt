@@ -99,7 +99,8 @@ import com.example.ui.viewmodel.UiState
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModsScreen(
-    viewModel: IceLauncherViewModel
+    viewModel: IceLauncherViewModel,
+    initialProjectType: ModrinthProjectType = ModrinthProjectType.MOD
 ) {
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val instancesState by viewModel.instances.collectAsStateWithLifecycle()
@@ -113,13 +114,19 @@ fun ModsScreen(
     val instances = (instancesState as? UiState.Success)?.data.orEmpty()
     val activeInstance: GameInstance? = instances.firstOrNull { it.id == activeId } ?: instances.firstOrNull()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf(
-        ModrinthProjectType.MOD,
-        ModrinthProjectType.SHADER,
-        ModrinthProjectType.RESOURCE_PACK,
-        ModrinthProjectType.MODPACK
-    )
+    val tabs = remember {
+        listOf(
+            ModrinthProjectType.MOD,
+            ModrinthProjectType.SHADER,
+            ModrinthProjectType.RESOURCE_PACK,
+            ModrinthProjectType.MODPACK
+        )
+    }
+    var selectedTab by remember { mutableIntStateOf(tabs.indexOf(initialProjectType).coerceAtLeast(0)) }
+    LaunchedEffect(initialProjectType) {
+        val idx = tabs.indexOf(initialProjectType)
+        if (idx >= 0) selectedTab = idx
+    }
     val activeType = tabs[selectedTab]
     var query by remember { mutableStateOf("") }
     var filterByInstance by remember { mutableStateOf(true) }
@@ -212,7 +219,7 @@ fun ModsScreen(
             IceIconSquareButton(
                 icon = Icons.Rounded.Search,
                 contentDescription = "Search Modrinth",
-                tint = IceVoid,
+                tint = IceTextPrimary,
                 containerColor = IceCyan,
                 onClick = { triggerSearch() },
                 modifier = Modifier

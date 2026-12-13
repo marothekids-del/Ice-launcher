@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">ICE Launcher</string>
-    <string name="app_tagline">Powered by ICE Core</string>
-    <string name="sign_in_username">Enter with Offline Username</string>
+    <string name="app_tagline">Minecraft Java Launcher</string>
+    <string name="sign_in_username">Offline Username</string>
     <string name="sign_in_microsoft">Sign in with Microsoft</string>
     <string name="sign_out">Switch Account</string>
     <string name="nav_home">Home</string>
@@ -9,8 +9,8 @@
     <string name="nav_mods">Mods</string>
     <string name="nav_controls">Controls</string>
     <string name="nav_settings">Settings</string>
-    <string name="play_launch">Launch Game</string>
-    <string name="diagnose_crash">Analyze Crash Log</string>
-    <string name="analyze_screenshot">Inspect Screenshot</string>
-    <string name="quick_troubleshoot">Compatibility Guide</string>
+    <string name="play_launch">Play</string>
+    <string name="diagnose_crash">Check Crash Log</string>
+    <string name="analyze_screenshot">Check Screenshot</string>
+    <string name="quick_troubleshoot">Help Guide</string>
 </resources>

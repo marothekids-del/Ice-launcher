@@ -4,14 +4,13 @@ import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,9 +32,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
@@ -43,16 +46,17 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Gamepad
-import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -77,16 +81,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
 import com.example.core.local.ControlLayout
 import com.example.features.controls.ButtonShape
 import com.example.features.controls.ControlActionType
@@ -96,8 +99,6 @@ import com.example.features.controls.JoystickMode
 import com.example.features.controls.TapBehavior
 import com.example.features.controls.TouchButtonConfig
 import com.example.features.controls.TouchControlCodec
-import com.example.ui.components.IceGradientPlayButton
-import com.example.ui.components.IceIconSquareButton
 import com.example.ui.components.IcePanelCard
 import com.example.ui.components.IceSecondaryButton
 import com.example.ui.components.IceSectionHeader
@@ -112,7 +113,6 @@ import com.example.ui.theme.IceMint
 import com.example.ui.theme.IceOutline
 import com.example.ui.theme.IceSurface
 import com.example.ui.theme.IceSurfaceElevated
-import com.example.ui.theme.IceSurfaceHighest
 import com.example.ui.theme.IceTextPrimary
 import com.example.ui.theme.IceTextSecondary
 import com.example.ui.theme.IceVoid
@@ -120,9 +120,16 @@ import com.example.ui.viewmodel.IceLauncherViewModel
 import com.example.ui.viewmodel.UiState
 import kotlin.math.roundToInt
 
+private enum class ResizeHandleEdge {
+    TOP_LEFT, TOP_CENTER, TOP_RIGHT,
+    MID_LEFT, MID_RIGHT,
+    BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT
+}
+
 @Composable
 fun ControlsScreen(
-    viewModel: IceLauncherViewModel
+    viewModel: IceLauncherViewModel,
+    onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val layoutsState by viewModel.controlLayouts.collectAsStateWithLifecycle()
@@ -130,11 +137,10 @@ fun ControlsScreen(
 
     var subTab by remember { mutableIntStateOf(0) } // 0 = Touch Studio, 1 = Hardware & Gamepad
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(IceVoid)
-            .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         if (subTab == 0) {
             TouchControlStudioTab(
@@ -142,6 +148,7 @@ fun ControlsScreen(
                 onSaveLayout = { viewModel.saveControlLayout(it) },
                 onShowBanner = { viewModel.showBanner(it) },
                 onOpenHardware = { subTab = 1 },
+                onBack = onBack,
                 context = context
             )
         } else {
@@ -150,12 +157,14 @@ fun ControlsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TouchControlStudioTab(
     savedLayouts: List<ControlLayout>,
     onSaveLayout: (ControlLayout) -> Unit,
     onShowBanner: (String) -> Unit,
     onOpenHardware: () -> Unit,
+    onBack: () -> Unit,
     context: android.content.Context
 ) {
     var activeLayoutId by remember { mutableStateOf("") }
@@ -168,8 +177,10 @@ private fun TouchControlStudioTab(
     var touchAccel by remember { mutableStateOf(true) }
     var gridSnap by remember { mutableStateOf(true) }
     var testMode by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(false) }
     var testedButtonId by remember { mutableStateOf<String?>(null) }
+
+    var showStudioSettingsSheet by remember { mutableStateOf(false) }
+    var showPropsSheet by remember { mutableStateOf(false) }
 
     var buttons by remember { mutableStateOf(TouchControlCodec.presetButtons(ControlPreset.DEFAULT, false)) }
     val undoStack = remember { mutableStateListOf<List<TouchButtonConfig>>() }
@@ -224,325 +235,331 @@ private fun TouchControlStudioTab(
     }
 
     val selectedBtn = buttons.firstOrNull { it.id == selectedButtonId } ?: buttons.firstOrNull()
-    val presetChoices = listOf(ControlPreset.DEFAULT, ControlPreset.PVP, ControlPreset.SURVIVAL, ControlPreset.CUSTOM)
+    val presetChoices = listOf(ControlPreset.DEFAULT, ControlPreset.PVP, ControlPreset.SURVIVAL, ControlPreset.COMPACT, ControlPreset.CUSTOM)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0812))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .testTag("touch_studio_canvas")
     ) {
-        // 1. Header ("Controls" + subtitle + Reset + Hardware Gamepad icon)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Controls",
-                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                        color = IceTextPrimary
-                    )
-                    Text(
-                        text = if (testMode) "Test Mode active · tap buttons to verify" else "Drag to move, tap a button to resize",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (testMode) IceMint else IceTextSecondary
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IceIconSquareButton(
-                        icon = Icons.Rounded.Gamepad,
-                        contentDescription = "Hardware & Gamepad bindings",
-                        onClick = onOpenHardware,
-                        modifier = Modifier.testTag("controls_tab_hardware")
-                    )
-                    Surface(
-                        onClick = {
-                            val resetPreset = if (activePreset == ControlPreset.CUSTOM) ControlPreset.DEFAULT else activePreset
-                            pushUndo(TouchControlCodec.presetButtons(resetPreset, leftHanded))
-                            selectedButtonId = buttons.firstOrNull()?.id
-                        },
-                        color = IceSurface,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, IceOutline),
-                        modifier = Modifier.height(40.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = IceTextPrimary, modifier = Modifier.size(16.dp))
-                            Text("Reset", style = MaterialTheme.typography.labelLarge, color = IceTextPrimary)
-                        }
-                    }
-                }
+        val density = LocalDensity.current
+        val canvasW = with(density) { maxWidth.toPx() }
+        val canvasH = with(density) { maxHeight.toPx() }
+        val gridSpacingPx = with(density) { 26.dp.toPx() }
+        val scaleFactor = if (maxWidth < 520.dp) 0.72f else 0.92f
+
+        // 1. Full-screen obsidian grid background
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val lineColor = Color(0xFF1A1629)
+            var x = 0f
+            while (x < size.width) {
+                drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                x += gridSpacingPx
+            }
+            var y = 0f
+            while (y < size.height) {
+                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                y += gridSpacingPx
             }
         }
 
-        // 2. Preset Pills (Default · PvP · Survival · Custom)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                presetChoices.forEach { preset ->
-                    val selected = activePreset == preset
-                    Surface(
-                        onClick = {
-                            activePreset = preset
-                            if (preset != ControlPreset.CUSTOM) {
-                                val nextButtons = TouchControlCodec.presetButtons(preset, leftHanded)
-                                pushUndo(nextButtons)
-                                layoutName = preset.label
-                                selectedButtonId = nextButtons.firstOrNull()?.id
-                            }
-                        },
-                        color = if (selected) IceSurfaceHighest else IceSurface,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, if (selected) IceCyan.copy(alpha = 0.6f) else IceOutline),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = preset.label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (selected) IceCyan else IceTextSecondary
-                            )
-                        }
-                    }
-                }
-            }
+        // 2. Joystick Active Zone (Mid-Bottom Left) matching Horizon Launcher reference
+        val zoneModifier = if (leftHanded) {
+            Modifier.align(Alignment.BottomEnd)
+        } else {
+            Modifier.align(Alignment.BottomStart)
+        }
+        Box(
+            modifier = zoneModifier
+                .fillMaxWidth(0.46f)
+                .height(maxHeight * 0.50f)
+                .padding(start = 10.dp, end = 10.dp, bottom = 12.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0x361B204A))
+                .border(1.dp, Color(0xFF353D78), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = if (leftHanded) "Joystick Active Zone: Mid-Bottom Right (Anywhere)" else "Joystick Active Zone: Mid-Bottom Left (Anywhere)",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Color(0xFF838BC7),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
-        // 3. Interactive Minecraft-Themed HUD Canvas
-        item {
-            val density = LocalDensity.current
-            BoxWithConstraints(
+        // 3. Draggable & Resizable Touch Controls on Canvas
+        buttons.forEach { btn ->
+            val drawW = (btn.widthDp * scaleFactor).coerceAtLeast(36f)
+            val drawH = (btn.heightDp * scaleFactor).coerceAtLeast(36f)
+            val wPx = with(density) { drawW.dp.toPx() }
+            val hPx = with(density) { drawH.dp.toPx() }
+            val xPx = (btn.xFraction * canvasW - wPx / 2f).roundToInt()
+            val yPx = (btn.yFraction * canvasH - hPx / 2f).roundToInt()
+            val isSelected = btn.id == selectedButtonId && !testMode
+            val isPressed = testMode && testedButtonId == btn.id
+            val isJoystick = btn.action == ControlActionType.JOYSTICK
+
+            val shape = when {
+                isJoystick || btn.shape == ButtonShape.CIRCLE -> CircleShape
+                btn.shape == ButtonShape.DIAMOND -> RoundedCornerShape(4.dp)
+                else -> RoundedCornerShape(12.dp)
+            }
+
+            // Selection Label Badge floating above the selected element
+            if (isSelected) {
+                Surface(
+                    color = Color(0xEE181426),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (xPx + wPx / 2f - with(density) { 86.dp.toPx() }).roundToInt().coerceAtLeast(8),
+                            y = (yPx - with(density) { 26.dp.toPx() }).roundToInt().coerceAtLeast(8)
+                        )
+                    }
+                ) {
+                    Text(
+                        text = "${btn.label} (Drag corners/edges to resize)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+                        color = IceTextPrimary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(238.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(
-                        width = 1.5.dp,
-                        color = if (testMode) IceMint else IceOutline,
-                        shape = RoundedCornerShape(18.dp)
-                    )
-                    .testTag("touch_studio_canvas")
+                    .offset { IntOffset(xPx, yPx) }
+                    .size(width = drawW.dp, height = drawH.dp)
             ) {
-                val canvasW = with(density) { maxWidth.toPx() }
-                val canvasH = with(density) { maxHeight.toPx() }
-
-                Image(
-                    painter = painterResource(id = R.drawable.img_ice_hero_banner_1797183457894),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
+                // Inner Control Visual (Joystick or Dark Translucent Touch Button)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(IceVoid.copy(alpha = 0.42f))
-                )
-
-                if (gridSnap) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stepX = size.width / 10f
-                        val stepY = size.height / 6f
-                        for (i in 1..9) {
-                            drawLine(Color.White.copy(alpha = 0.08f), Offset(i * stepX, 0f), Offset(i * stepX, size.height), 1f)
-                        }
-                        for (j in 1..5) {
-                            drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, j * stepY), Offset(size.width, j * stepY), 1f)
-                        }
-                    }
-                }
-
-                // Subtle Minecraft HUD Hearts & Hotbar Preview Overlay
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    repeat(8) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(IceCrimson.copy(alpha = 0.78f))
-                        )
-                    }
-                }
-
-                // Virtual Joystick Visual Guide on Bottom-Left
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 24.dp, bottom = 36.dp)
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(IceVoid.copy(alpha = 0.28f))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.35f))
-                    )
-                }
-
-                // Hotbar slots at bottom-center
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(IceVoid.copy(alpha = 0.55f))
-                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    repeat(7) { idx ->
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .border(
-                                    width = if (idx == 0) 1.5.dp else 0.5.dp,
-                                    color = if (idx == 0) IceCyan else Color.White.copy(alpha = 0.35f),
-                                    shape = RoundedCornerShape(3.dp)
-                                )
-                        )
-                    }
-                }
-
-                // Draggable Touch Buttons
-                buttons.forEach { btn ->
-                    val btnPx = with(density) { (btn.sizeDp * 0.65f).dp.toPx() }
-                    val xPx = (btn.xFraction * canvasW - btnPx / 2f).roundToInt()
-                    val yPx = (btn.yFraction * canvasH - btnPx / 2f).roundToInt()
-                    val isSelected = btn.id == selectedButtonId
-                    val isPressed = testMode && testedButtonId == btn.id
-                    val shape = when (btn.shape) {
-                        ButtonShape.CIRCLE -> CircleShape
-                        ButtonShape.ROUNDED -> RoundedCornerShape(10.dp)
-                        ButtonShape.DIAMOND -> RoundedCornerShape(4.dp)
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(xPx, yPx) }
-                            .size((btn.sizeDp * 0.65f).dp)
-                            .alpha(btn.opacity)
-                            .clip(shape)
-                            .background(
-                                if (isPressed) IceMint.copy(alpha = 0.5f)
-                                else IceVoid.copy(alpha = 0.55f)
-                            )
-                            .border(
-                                width = if (isSelected && !testMode) 2.dp else 1.dp,
-                                color = if (isSelected && !testMode) IceCyan else Color.White.copy(alpha = 0.65f),
-                                shape = shape
-                            )
-                            .clickable {
-                                if (testMode) testedButtonId = btn.id
-                                else selectedButtonId = btn.id
+                        .alpha(btn.opacity)
+                        .clip(shape)
+                        .background(
+                            when {
+                                isPressed -> IceMint.copy(alpha = 0.45f)
+                                isJoystick -> Color(0xCC221A24)
+                                else -> Color(0xCC211820)
                             }
-                            .pointerInput(btn.id, testMode, gridSnap) {
-                                if (!testMode) {
-                                    detectDragGestures(
-                                        onDragStart = { selectedButtonId = btn.id },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            activePreset = ControlPreset.CUSTOM
-                                            buttons = buttons.map { item ->
-                                                if (item.id != btn.id) item else {
-                                                    var nx = (item.xFraction + dragAmount.x / canvasW).coerceIn(0.06f, 0.94f)
-                                                    var ny = (item.yFraction + dragAmount.y / canvasH).coerceIn(0.08f, 0.92f)
-                                                    if (gridSnap) {
-                                                        nx = (nx * 20f).roundToInt() / 20f
-                                                        ny = (ny * 12f).roundToInt() / 12f
-                                                    }
-                                                    item.copy(xFraction = nx, yFraction = ny)
+                        )
+                        .border(
+                            width = if (isJoystick) 1.5.dp else 1.dp,
+                            color = if (isPressed) IceMint else Color(0xFF523E4F),
+                            shape = shape
+                        )
+                        .clickable {
+                            if (testMode) testedButtonId = btn.id
+                            else selectedButtonId = btn.id
+                        }
+                        .pointerInput(btn.id, testMode, gridSnap, canvasW, canvasH) {
+                            if (!testMode) {
+                                detectDragGestures(
+                                    onDragStart = { selectedButtonId = btn.id },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        activePreset = ControlPreset.CUSTOM
+                                        buttons = buttons.map { item ->
+                                            if (item.id != btn.id) item else {
+                                                var nx = (item.xFraction + dragAmount.x / canvasW).coerceIn(0.05f, 0.95f)
+                                                var ny = (item.yFraction + dragAmount.y / canvasH).coerceIn(0.08f, 0.92f)
+                                                if (gridSnap) {
+                                                    nx = (nx * 24f).roundToInt() / 24f
+                                                    ny = (ny * 14f).roundToInt() / 14f
                                                 }
+                                                item.copy(xFraction = nx, yFraction = ny)
                                             }
                                         }
-                                    )
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
+                                    }
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isJoystick) {
+                        Box(
+                            modifier = Modifier
+                                .size((drawW.coerceAtMost(drawH) * 0.42f).dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFF3C6C6))
+                        )
+                    } else {
                         Text(
                             text = btn.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = IceTextPrimary
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = if (drawW < 54f) 10.sp else 12.sp
+                            ),
+                            color = IceTextPrimary,
+                            maxLines = 1
                         )
+                    }
+                }
+
+                // 8-Handle Purple Resize Frame when selected
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(1.2.dp, IceCyan)
+                    ) {
+                        val onResizeEdge: (ResizeHandleEdge, Offset) -> Unit = { edge, drag ->
+                            val dxDp = with(density) { drag.x.toDp().value } / scaleFactor
+                            val dyDp = with(density) { drag.y.toDp().value } / scaleFactor
+                            activePreset = ControlPreset.CUSTOM
+                            buttons = buttons.map { item ->
+                                if (item.id != btn.id) item else {
+                                    var nw = item.widthDp
+                                    var nh = item.heightDp
+                                    when (edge) {
+                                        ResizeHandleEdge.TOP_LEFT -> { nw -= dxDp; nh -= dyDp }
+                                        ResizeHandleEdge.TOP_CENTER -> { nh -= dyDp }
+                                        ResizeHandleEdge.TOP_RIGHT -> { nw += dxDp; nh -= dyDp }
+                                        ResizeHandleEdge.MID_LEFT -> { nw -= dxDp }
+                                        ResizeHandleEdge.MID_RIGHT -> { nw += dxDp }
+                                        ResizeHandleEdge.BOTTOM_LEFT -> { nw -= dxDp; nh += dyDp }
+                                        ResizeHandleEdge.BOTTOM_CENTER -> { nh += dyDp }
+                                        ResizeHandleEdge.BOTTOM_RIGHT -> { nw += dxDp; nh += dyDp }
+                                    }
+                                    val clampedW = nw.coerceIn(44f, 180f)
+                                    val clampedH = nh.coerceIn(40f, 160f)
+                                    item.copy(
+                                        widthDp = clampedW,
+                                        heightDp = clampedH,
+                                        sizeDp = ((clampedW + clampedH) / 2f).coerceIn(44f, 160f)
+                                    )
+                                }
+                            }
+                        }
+
+                        ResizeHandleDot(Alignment.TopStart, ResizeHandleEdge.TOP_LEFT, onResizeEdge)
+                        ResizeHandleDot(Alignment.TopCenter, ResizeHandleEdge.TOP_CENTER, onResizeEdge)
+                        ResizeHandleDot(Alignment.TopEnd, ResizeHandleEdge.TOP_RIGHT, onResizeEdge)
+                        ResizeHandleDot(Alignment.CenterStart, ResizeHandleEdge.MID_LEFT, onResizeEdge)
+                        ResizeHandleDot(Alignment.CenterEnd, ResizeHandleEdge.MID_RIGHT, onResizeEdge)
+                        ResizeHandleDot(Alignment.BottomStart, ResizeHandleEdge.BOTTOM_LEFT, onResizeEdge)
+                        ResizeHandleDot(Alignment.BottomCenter, ResizeHandleEdge.BOTTOM_CENTER, onResizeEdge)
+                        ResizeHandleDot(Alignment.BottomEnd, ResizeHandleEdge.BOTTOM_RIGHT, onResizeEdge)
                     }
                 }
             }
         }
 
-        // 4. Compact Canvas Toolbar (Undo / Redo / Snap / Test / + Button / More)
-        item {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // 4. Centered Floating Top Pill Toolbar matching Horizon Custom Controls UI
+        Surface(
+            color = Color(0xF2171426),
+            shape = RoundedCornerShape(28.dp),
+            border = BorderStroke(1.dp, Color(0xFF332B52)),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 10.dp, start = 12.dp, end = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                item {
-                    IceIconSquareButton(
-                        icon = Icons.AutoMirrored.Rounded.Undo,
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to Launcher",
+                        tint = IceTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // Purple-tinted Quick Settings / Sliders circle button
+                Surface(
+                    onClick = { showStudioSettingsSheet = true },
+                    color = Color(0xFF2D2254),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Controls settings & presets",
+                            tint = IceCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = {
+                        val prev = undoStack.removeLastOrNull() ?: return@IconButton
+                        redoStack.add(buttons)
+                        buttons = prev
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Undo,
                         contentDescription = "Undo",
                         tint = if (undoStack.isNotEmpty()) IceTextPrimary else IceTextSecondary.copy(alpha = 0.4f),
-                        onClick = {
-                            val prev = undoStack.removeLastOrNull() ?: return@IceIconSquareButton
-                            redoStack.add(buttons)
-                            buttons = prev
-                        }
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                item {
-                    IceIconSquareButton(
-                        icon = Icons.AutoMirrored.Rounded.Redo,
+
+                IconButton(
+                    onClick = {
+                        val next = redoStack.removeLastOrNull() ?: return@IconButton
+                        undoStack.add(buttons)
+                        buttons = next
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Redo,
                         contentDescription = "Redo",
                         tint = if (redoStack.isNotEmpty()) IceTextPrimary else IceTextSecondary.copy(alpha = 0.4f),
-                        onClick = {
-                            val next = redoStack.removeLastOrNull() ?: return@IceIconSquareButton
-                            undoStack.add(buttons)
-                            buttons = next
-                        }
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                item {
-                    FilterChip(
-                        selected = gridSnap,
-                        onClick = { gridSnap = !gridSnap },
-                        leadingIcon = { Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Snap") }
+
+                // Props pill button
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .clickable { showPropsSheet = true }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = IceTextPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Props",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = IceTextPrimary
                     )
                 }
-                item {
-                    FilterChip(
-                        selected = testMode,
-                        onClick = {
-                            testMode = !testMode
-                            testedButtonId = null
-                        },
-                        leadingIcon = { Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Test") },
-                        modifier = Modifier.testTag("touch_studio_test_toggle")
-                    )
-                }
-                item {
-                    OutlinedButton(
-                        onClick = {
+
+                // + Add button
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .clickable {
                             val id = "custom_${System.currentTimeMillis()}"
                             val newBtn = TouchButtonConfig(
                                 id = id,
@@ -551,223 +568,37 @@ private fun TouchControlStudioTab(
                                 xFraction = 0.5f,
                                 yFraction = 0.5f,
                                 sizeDp = 64f,
-                                opacity = 0.75f,
-                                colorHex = 0xFFA6E0FFL,
+                                opacity = 0.85f,
+                                colorHex = 0xFF9C78F7L,
                                 shape = ButtonShape.ROUNDED,
-                                tapBehavior = TapBehavior.TAP
+                                tapBehavior = TapBehavior.TAP,
+                                widthDp = 74f,
+                                heightDp = 56f
                             )
                             pushUndo(buttons + newBtn)
                             activePreset = ControlPreset.CUSTOM
                             selectedButtonId = id
-                        },
-                        border = BorderStroke(1.dp, IceOutline),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("add_touch_button")
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = IceCyan, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Button", color = IceTextPrimary)
-                    }
-                }
-                item {
-                    IceIconSquareButton(
-                        icon = Icons.Rounded.Tune,
-                        contentDescription = "Toggle advanced button & layout options",
-                        tint = if (showAdvanced) IceCyan else IceTextSecondary,
-                        containerColor = if (showAdvanced) IceDeepBlue else IceSurface,
-                        onClick = { showAdvanced = !showAdvanced }
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("add_touch_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = IceTextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Add",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = IceTextPrimary
                     )
                 }
-            }
-        }
 
-        // 5. Opacity & Button Size Sliders Card (matching Screen 04)
-        if (selectedBtn != null) {
-            item {
-                IcePanelCard {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Opacity (${selectedBtn.label})", style = MaterialTheme.typography.titleSmall, color = IceTextPrimary)
-                            Text(
-                                text = "${(selectedBtn.opacity * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = IceCyan
-                            )
-                        }
-                        Slider(
-                            value = selectedBtn.opacity,
-                            onValueChange = { op ->
-                                buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(opacity = op) else it }
-                            },
-                            valueRange = 0.2f..1f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = IceTextPrimary,
-                                activeTrackColor = IceCyan,
-                                inactiveTrackColor = IceOutline
-                            )
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Button size", style = MaterialTheme.typography.titleSmall, color = IceTextPrimary)
-                            Text(
-                                text = "${selectedBtn.sizeDp.roundToInt()} px",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = IceCyan
-                            )
-                        }
-                        Slider(
-                            value = selectedBtn.sizeDp,
-                            onValueChange = { sz ->
-                                buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(sizeDp = sz) else it }
-                            },
-                            valueRange = 48f..140f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = IceTextPrimary,
-                                activeTrackColor = IceCyan,
-                                inactiveTrackColor = IceOutline
-                            )
-                        )
-
-                        AnimatedVisibility(visible = showAdvanced) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Button Properties", style = MaterialTheme.typography.labelLarge, color = IceCyan)
-                                    IconButton(
-                                        onClick = {
-                                            pushUndo(buttons.filterNot { it.id == selectedBtn.id })
-                                            selectedButtonId = buttons.firstOrNull { it.id != selectedBtn.id }?.id
-                                        }
-                                    ) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove button", tint = IceCrimson)
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = selectedBtn.label,
-                                    onValueChange = { txt ->
-                                        buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(label = txt.take(8)) else it }
-                                    },
-                                    label = { Text("Button Label") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Text("Action Mapping", style = MaterialTheme.typography.labelMedium, color = IceTextSecondary)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(ControlActionType.entries) { act ->
-                                        FilterChip(
-                                            selected = selectedBtn.action == act,
-                                            onClick = {
-                                                buttons = buttons.map {
-                                                    if (it.id == selectedBtn.id) it.copy(action = act, label = act.defaultKeyLabel) else it
-                                                }
-                                            },
-                                            label = { Text(act.label) }
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ButtonShape.entries.forEach { shp ->
-                                        FilterChip(
-                                            selected = selectedBtn.shape == shp,
-                                            onClick = { buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(shape = shp) else it } },
-                                            label = { Text(shp.label) }
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    TapBehavior.entries.forEach { tb ->
-                                        FilterChip(
-                                            selected = selectedBtn.tapBehavior == tb,
-                                            onClick = { buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(tapBehavior = tb) else it } },
-                                            label = { Text(tb.label) }
-                                        )
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = layoutName,
-                                    onValueChange = { layoutName = it },
-                                    label = { Text("Layout Profile Name") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = leftHanded,
-                                        onClick = {
-                                            leftHanded = !leftHanded
-                                            pushUndo(buttons.map { it.copy(xFraction = (1f - it.xFraction).coerceIn(0.06f, 0.94f)) })
-                                        },
-                                        leadingIcon = { Icon(Icons.Rounded.Flip, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                        label = { Text(if (leftHanded) "Left-Hand" else "Right-Hand") }
-                                    )
-                                    JoystickMode.entries.forEach { jm ->
-                                        FilterChip(
-                                            selected = joystickMode == jm,
-                                            onClick = { joystickMode = jm },
-                                            label = { Text(jm.label) }
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Import")
-                                    }
-                                    OutlinedButton(
-                                        onClick = { exportLauncher.launch("${layoutName.replace(" ", "_")}.json") },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Export")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6. Bottom 2-Button Action Row (Cancel + Save layout)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                IceSecondaryButton(
-                    text = "Cancel",
-                    onClick = {
-                        val prev = undoStack.removeLastOrNull()
-                        if (prev != null) {
-                            buttons = prev
-                        } else {
-                            buttons = TouchControlCodec.presetButtons(ControlPreset.DEFAULT, leftHanded)
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                IceGradientPlayButton(
-                    text = "Save layout",
-                    icon = Icons.Rounded.Check,
+                // Solid Lavender-Purple Save Pill
+                Surface(
                     onClick = {
                         onSaveLayout(
                             ControlLayout(
@@ -783,12 +614,387 @@ private fun TouchControlStudioTab(
                             )
                         )
                     },
+                    color = IceCyan,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
-                        .weight(1.25f)
+                        .height(34.dp)
                         .testTag("save_control_layout_button")
-                )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = IceVoid,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Save",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = IceVoid
+                        )
+                    }
+                }
             }
         }
+
+        // Optional subtle Test Mode active pill at bottom-center when testing touch presses
+        if (testMode) {
+            Surface(
+                color = Color(0xE6142A24),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, IceMint),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = testedButtonId?.let { id ->
+                            "Pressed: ${buttons.firstOrNull { it.id == id }?.label ?: id}"
+                        } ?: "Test Mode Active — tap any HUD button",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = IceMint
+                    )
+                    Text(
+                        text = "Exit",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = IceTextPrimary,
+                        modifier = Modifier.clickable {
+                            testMode = false
+                            testedButtonId = null
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // Studio Settings, Presets & Hardware Gamepad Modal Sheet
+    if (showStudioSettingsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showStudioSettingsSheet = false },
+            containerColor = IceSurface,
+            contentColor = IceTextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Studio Settings & Presets", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                    TextButton(
+                        onClick = {
+                            val resetPreset = if (activePreset == ControlPreset.CUSTOM) ControlPreset.DEFAULT else activePreset
+                            val next = TouchControlCodec.presetButtons(resetPreset, leftHanded)
+                            pushUndo(next)
+                            selectedButtonId = next.firstOrNull()?.id
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = IceCyan)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Reset", color = IceCyan)
+                    }
+                }
+
+                Text("Layout Presets", style = MaterialTheme.typography.labelLarge, color = IceTextSecondary)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(presetChoices) { preset ->
+                        val selected = activePreset == preset
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                activePreset = preset
+                                if (preset != ControlPreset.CUSTOM) {
+                                    val nextButtons = TouchControlCodec.presetButtons(preset, leftHanded)
+                                    pushUndo(nextButtons)
+                                    layoutName = preset.label
+                                    selectedButtonId = nextButtons.firstOrNull()?.id
+                                }
+                            },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = layoutName,
+                    onValueChange = { layoutName = it },
+                    label = { Text("Layout Profile Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Test Mode", style = MaterialTheme.typography.titleSmall)
+                        Text("Tap buttons without moving them", style = MaterialTheme.typography.bodySmall, color = IceTextSecondary)
+                    }
+                    IceToggleSwitch(
+                        checked = testMode,
+                        onCheckedChange = {
+                            testMode = it
+                            testedButtonId = null
+                        },
+                        modifier = Modifier.testTag("touch_studio_test_toggle")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Grid Snap", style = MaterialTheme.typography.titleSmall)
+                        Text("Snap controls to grid steps while dragging", style = MaterialTheme.typography.bodySmall, color = IceTextSecondary)
+                    }
+                    IceToggleSwitch(checked = gridSnap, onCheckedChange = { gridSnap = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Left-Handed Mirror", style = MaterialTheme.typography.titleSmall)
+                        Text("Flip joystick zone & HUD layout horizontally", style = MaterialTheme.typography.bodySmall, color = IceTextSecondary)
+                    }
+                    IceToggleSwitch(
+                        checked = leftHanded,
+                        onCheckedChange = {
+                            leftHanded = it
+                            pushUndo(buttons.map { b -> b.copy(xFraction = (1f - b.xFraction).coerceIn(0.05f, 0.95f)) })
+                        }
+                    )
+                }
+
+                Text("Joystick Mode", style = MaterialTheme.typography.labelLarge, color = IceTextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JoystickMode.entries.forEach { jm ->
+                        FilterChip(
+                            selected = joystickMode == jm,
+                            onClick = { joystickMode = jm },
+                            label = { Text(jm.label) }
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        border = BorderStroke(1.dp, IceOutline),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp), tint = IceCyan)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Import JSON", color = IceTextPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch("${layoutName.replace(" ", "_")}.json") },
+                        border = BorderStroke(1.dp, IceOutline),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = IceCyan)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export JSON", color = IceTextPrimary)
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        showStudioSettingsSheet = false
+                        onOpenHardware()
+                    },
+                    color = IceDeepBlue,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("controls_tab_hardware")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Gamepad, contentDescription = null, tint = IceCyan)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hardware & Gamepad Bindings", style = MaterialTheme.typography.titleSmall, color = IceTextPrimary)
+                            Text("Remap physical keyboard keys, dead-zone & pointer capture", style = MaterialTheme.typography.bodySmall, color = IceTextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Selected Button Properties Modal Sheet ("Props")
+    if (showPropsSheet && selectedBtn != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showPropsSheet = false },
+            containerColor = IceSurface,
+            contentColor = IceTextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Properties · ${selectedBtn.label}",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                    IconButton(
+                        onClick = {
+                            val remaining = buttons.filterNot { it.id == selectedBtn.id }
+                            pushUndo(remaining)
+                            selectedButtonId = remaining.firstOrNull()?.id
+                            showPropsSheet = false
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Remove button", tint = IceCrimson)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = selectedBtn.label,
+                    onValueChange = { txt ->
+                        buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(label = txt.take(10)) else it }
+                    },
+                    label = { Text("Button Label") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Opacity", style = MaterialTheme.typography.titleSmall)
+                    Text("${(selectedBtn.opacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = IceCyan)
+                }
+                Slider(
+                    value = selectedBtn.opacity,
+                    onValueChange = { op ->
+                        buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(opacity = op) else it }
+                    },
+                    valueRange = 0.2f..1f,
+                    colors = SliderDefaults.colors(thumbColor = IceTextPrimary, activeTrackColor = IceCyan, inactiveTrackColor = IceOutline)
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Width", style = MaterialTheme.typography.titleSmall)
+                    Text("${selectedBtn.widthDp.roundToInt()} dp", style = MaterialTheme.typography.labelLarge, color = IceCyan)
+                }
+                Slider(
+                    value = selectedBtn.widthDp,
+                    onValueChange = { w ->
+                        buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(widthDp = w, sizeDp = (w + it.heightDp) / 2f) else it }
+                    },
+                    valueRange = 44f..180f,
+                    colors = SliderDefaults.colors(thumbColor = IceTextPrimary, activeTrackColor = IceCyan, inactiveTrackColor = IceOutline)
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Height", style = MaterialTheme.typography.titleSmall)
+                    Text("${selectedBtn.heightDp.roundToInt()} dp", style = MaterialTheme.typography.labelLarge, color = IceCyan)
+                }
+                Slider(
+                    value = selectedBtn.heightDp,
+                    onValueChange = { h ->
+                        buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(heightDp = h, sizeDp = (it.widthDp + h) / 2f) else it }
+                    },
+                    valueRange = 40f..160f,
+                    colors = SliderDefaults.colors(thumbColor = IceTextPrimary, activeTrackColor = IceCyan, inactiveTrackColor = IceOutline)
+                )
+
+                Text("Action Mapping", style = MaterialTheme.typography.labelLarge, color = IceTextSecondary)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ControlActionType.entries) { act ->
+                        FilterChip(
+                            selected = selectedBtn.action == act,
+                            onClick = {
+                                buttons = buttons.map {
+                                    if (it.id == selectedBtn.id) it.copy(action = act, label = act.defaultKeyLabel) else it
+                                }
+                            },
+                            label = { Text(act.label) }
+                        )
+                    }
+                }
+
+                Text("Shape & Tap Mode", style = MaterialTheme.typography.labelLarge, color = IceTextSecondary)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ButtonShape.entries) { shp ->
+                        FilterChip(
+                            selected = selectedBtn.shape == shp,
+                            onClick = { buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(shape = shp) else it } },
+                            label = { Text(shp.label) }
+                        )
+                    }
+                    items(TapBehavior.entries) { tb ->
+                        FilterChip(
+                            selected = selectedBtn.tapBehavior == tb,
+                            onClick = { buttons = buttons.map { if (it.id == selectedBtn.id) it.copy(tapBehavior = tb) else it } },
+                            label = { Text(tb.label) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ResizeHandleDot(
+    alignment: Alignment,
+    edge: ResizeHandleEdge,
+    onDrag: (ResizeHandleEdge, Offset) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .align(alignment)
+            .size(16.dp)
+            .pointerInput(edge) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(edge, dragAmount)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(IceCyan)
+                .border(1.dp, IceTextPrimary)
+        )
     }
 }
 
@@ -804,7 +1010,10 @@ private fun HardwareControlsTab(onBackToTouch: () -> Unit) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -932,7 +1141,7 @@ private fun HardwareControlsTab(onBackToTouch: () -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Press any physical key or gamepad button now...",
+                        text = "Press any physical key or gamepad button...",
                         style = MaterialTheme.typography.bodySmall,
                         color = IceCyan
                     )

@@ -182,7 +182,7 @@ fun LibraryScreen(
                     )
                 },
                 containerColor = IceCyan,
-                contentColor = IceVoid,
+                contentColor = IceTextPrimary,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.testTag("create_instance_fab")
             )
@@ -286,7 +286,7 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (selected) IceVoid else IceTextSecondary,
+                                color = if (selected) IceTextPrimary else IceTextSecondary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
@@ -487,13 +487,13 @@ fun LibraryScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.PlayArrow,
                                                 contentDescription = "Play ${inst.name}",
-                                                tint = IceVoid,
+                                                tint = IceTextPrimary,
                                                 modifier = Modifier.size(15.dp)
                                             )
                                             Text(
                                                 text = "Play",
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = IceVoid
+                                                color = IceTextPrimary
                                             )
                                         }
                                     }
@@ -811,7 +811,7 @@ private fun InstanceEditorDialog(
                         )
                         onSave(result, true)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceVoid),
+                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceTextPrimary),
                     modifier = Modifier.testTag("save_instance_button")
                 ) {
                     Text(if (initial == null) "Create & Install" else "Save & Verify")

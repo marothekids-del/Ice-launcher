@@ -1,13 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,33 +15,26 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Face
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,21 +43,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
 import com.example.core.local.AccountType
 import com.example.core.local.GameInstance
 import com.example.core.local.LauncherAccount
@@ -74,31 +67,32 @@ import com.example.icecore.ModLoader
 import com.example.icecore.PerformanceProfile
 import com.example.icecore.ProcessSessionState
 import com.example.ui.components.IceAvatarBadge
-import com.example.ui.components.IceGradientPlayButton
-import com.example.ui.components.IceIconSquareButton
 import com.example.ui.components.IcePanelCard
-import com.example.ui.components.IceSecondaryButton
 import com.example.ui.components.ProcessSessionConsoleSheet
 import com.example.ui.theme.IceAmber
 import com.example.ui.theme.IceAmberContainer
 import com.example.ui.theme.IceCyan
 import com.example.ui.theme.IceDeepBlue
+import com.example.ui.theme.IceGlacier
 import com.example.ui.theme.IceMint
 import com.example.ui.theme.IceOutline
 import com.example.ui.theme.IceSurface
 import com.example.ui.theme.IceSurfaceElevated
+import com.example.ui.theme.IceTextMuted
 import com.example.ui.theme.IceTextPrimary
 import com.example.ui.theme.IceTextSecondary
 import com.example.ui.theme.IceVoid
 import com.example.ui.viewmodel.IceLauncherViewModel
 import com.example.ui.viewmodel.UiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: IceLauncherViewModel,
     activeAccount: LauncherAccount,
     onOpenLibrary: () -> Unit,
     onOpenMods: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenAccountsAndSkins: () -> Unit,
     onOpenWorldsAndServers: () -> Unit,
     onOpenFileManager: () -> Unit,
@@ -119,6 +113,7 @@ fun HomeScreen(
         instances.firstOrNull { it.id == userProfile?.activeInstanceId } ?: instances.firstOrNull()
     }
     val activeProfile = PerformanceProfile.fromString(userProfile?.activePerformanceProfile ?: "BALANCED")
+    var profileMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeInstance?.id) {
         if (activeInstance != null) {
@@ -129,6 +124,19 @@ fun HomeScreen(
     val launchPlan = remember(activeInstance, activeProfile, hardware, activeAccount) {
         activeInstance?.let { viewModel.buildPlanFor(it, activeProfile) }
     }
+
+    val effBackend = GraphicsBackend.fromString(
+        launchPlan?.effectiveBackend?.name ?: activeInstance?.graphicsBackend ?: "AUTO"
+    )
+    val versions = (mojangVersionsState as? UiState.Success)?.data.orEmpty()
+    val matchingManifest = activeInstance?.let { inst ->
+        versions.firstOrNull { it.id == inst.minecraftVersion }
+    }
+    val locallyInstalled = activeInstance != null &&
+        viewModel.iceCore.versionClient.isVersionInstalledLocally(
+            activeInstance.id,
+            activeInstance.minecraftVersion
+        )
 
     ProcessSessionConsoleSheet(
         sessionState = sessionState,
@@ -145,10 +153,10 @@ fun HomeScreen(
             .fillMaxSize()
             .background(IceVoid)
             .windowInsetsPadding(WindowInsets.statusBars),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Minimal AMOLED Header Bar
+        // 1. Top Utility Bar (Settings tune + Skin/Account Pill Dropdown matching Horizon top-right)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -157,255 +165,152 @@ fun HomeScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_ice_cubes_fg),
-                            contentDescription = "ICE Launcher Logo",
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-                    Text(
-                        text = "ICE Launcher",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = IceTextPrimary
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IceIconSquareButton(
-                        icon = Icons.Outlined.Notifications,
-                        contentDescription = "Open Diagnostics & Alerts",
-                        onClick = { onOpenDiagnostics(null) },
-                        modifier = Modifier.testTag("home_notifications_button")
-                    )
-                    IceAvatarBadge(
-                        username = activeAccount.username,
-                        onClick = onOpenAccountsAndSkins,
-                        modifier = Modifier.testTag("home_account_chip")
-                    )
-                }
-            }
-        }
-
-        // 2. Welcome & Account Status Header
-        item {
-            val isMs = activeAccount.type == AccountType.MICROSOFT
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "Welcome Back",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = IceTextSecondary
-                )
-                Text(
-                    text = activeAccount.username,
-                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                    color = IceTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.clickable(onClick = onOpenAccountsAndSkins)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (isMs) IceMint else IceCyan)
+                            .background(if (activeAccount.type == AccountType.MICROSOFT) IceMint else IceCyan)
                     )
                     Text(
-                        text = if (isMs) {
-                            "${activeAccount.username} · Java account verified"
-                        } else {
-                            "${activeAccount.username} · Offline profile active"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IceTextSecondary
+                        text = if (activeAccount.type == AccountType.MICROSOFT) "Microsoft Verified" else "Offline Mode",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IceTextMuted,
+                        maxLines = 1
                     )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = onOpenSettings,
+                        color = IceSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, IceOutline),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Open Settings",
+                                tint = IceCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onOpenAccountsAndSkins,
+                        color = IceSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, IceOutline),
+                        modifier = Modifier.testTag("home_account_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            IceAvatarBadge(
+                                username = activeAccount.username,
+                                onClick = onOpenAccountsAndSkins,
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Text(
+                                text = activeAccount.username,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = IceTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Switch Account",
+                                tint = IceTextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // 3. Hero Instance Card + Full-Width Solid Ice-Blue PLAY CTA
+        // 2. Main "Ready to play" Card matching Horizon Launcher reference
         item {
-            val versions = (mojangVersionsState as? UiState.Success)?.data.orEmpty()
-            val matchingManifest = activeInstance?.let { inst ->
-                versions.firstOrNull { it.id == inst.minecraftVersion }
-            }
-            val locallyInstalled = activeInstance != null &&
-                viewModel.iceCore.versionClient.isVersionInstalledLocally(
-                    activeInstance.id,
-                    activeInstance.minecraftVersion
-                )
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 168.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, IceOutline, RoundedCornerShape(20.dp))
+            Surface(
+                color = IceSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, IceOutline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_ice_hero_banner_1797183457894),
-                        contentDescription = "ICE Launcher Active Instance Banner",
-                        modifier = Modifier.matchParentSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        IceVoid.copy(alpha = 0.25f),
-                                        IceVoid.copy(alpha = 0.65f),
-                                        IceVoid.copy(alpha = 0.94f)
-                                    )
-                                )
-                            )
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (activeInstance != null) "Ready to play" else "Set up your first profile",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 23.sp
+                            ),
+                            color = IceTextPrimary
+                        )
+                        Text(
+                            text = activeInstance?.let { inst ->
+                                val loader = ModLoader.fromString(inst.modLoader)
+                                "Minecraft ${inst.minecraftVersion} • ${inst.name} • ${loader.displayName} • ${effBackend.displayName.substringBefore(" (")} / ${activeProfile.displayName.lowercase()}"
+                            } ?: "Create an instance in Installed to download Minecraft and launch with ICE Core.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IceTextSecondary
+                        )
+                    }
 
-                    if (activeInstance == null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HeroPillBadge(text = "No instance selected")
-                            Text(
-                                text = "Create Your First Profile",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                color = IceTextPrimary
-                            )
-                            Text(
-                                text = "Set up Vanilla, Fabric, Forge, NeoForge, Quilt, or OptiFine in Library.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = IceTextSecondary
-                            )
-                        }
-                    } else {
-                        val loader = ModLoader.fromString(activeInstance.modLoader)
+                    Spacer(Modifier.height(2.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BulletFeatureLine("ICE Core client with ${effBackend.displayName.substringBefore(" (")} & OpenGL ES rendering")
+                        BulletFeatureLine("Browse Mods, Resource Packs & Shaders with Modrinth previews")
+                        BulletFeatureLine("Customize touch HUD & gamepad layouts in Controls Studio")
+                    }
+
+                    if (activeInstance != null) {
                         val ramGb = activeInstance.allocatedRamMb / 1024.0
                         val ramLabel = if (ramGb % 1.0 == 0.0) "${ramGb.toInt()} GB" else "${"%.1f".format(ramGb)} GB"
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 168.dp)
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                HeroPillBadge(
-                                    text = matchingManifest?.type?.replaceFirstChar { it.uppercase() } ?: "Active release"
-                                )
-                                HeroPillBadge(text = loader.displayName)
-                            }
-
-                            Spacer(Modifier.height(28.dp))
-
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = activeInstance.name,
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = IceTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "MC ${activeInstance.minecraftVersion} · Java ${activeInstance.javaVersion} · $ramLabel · ${if (locallyInstalled) "Installed" else "Not downloaded"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = IceTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (activeInstance == null) {
-                    IceGradientPlayButton(
-                        text = "OPEN LIBRARY",
-                        icon = Icons.Rounded.PlayArrow,
-                        onClick = onOpenLibrary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_create_first_instance_button")
-                    )
-                } else {
-                    if (!locallyInstalled) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            IceSecondaryButton(
-                                text = "Install Files",
-                                icon = Icons.Rounded.Download,
-                                enabled = downloadProgress == null,
-                                onClick = { viewModel.installOrRepairInstance(activeInstance, matchingManifest) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_download_client_button")
-                            )
-                            IceGradientPlayButton(
-                                text = if (sessionState is ProcessSessionState.Running) "RUNNING" else "PLAY",
-                                icon = Icons.Rounded.PlayArrow,
-                                enabled = sessionState !is ProcessSessionState.Running,
-                                onClick = { viewModel.launchInstance(activeInstance, activeProfile) },
-                                modifier = Modifier
-                                    .weight(1.25f)
-                                    .testTag("launch_game_button")
-                            )
-                        }
-                    } else {
-                        IceGradientPlayButton(
-                            text = if (sessionState is ProcessSessionState.Running) "RUNNING" else "PLAY",
-                            icon = Icons.Rounded.PlayArrow,
-                            enabled = sessionState !is ProcessSessionState.Running,
-                            onClick = { viewModel.launchInstance(activeInstance, activeProfile) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("launch_game_button")
-                        )
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CompactStatusTag("Java ${activeInstance.javaVersion}")
+                            CompactStatusTag("$ramLabel RAM")
+                            CompactStatusTag("${installedMods.count { it.enabled }} mods")
+                            CompactStatusTag("${localWorlds.size} worlds")
+                        }
                     }
 
                     if (launchPlan != null && launchPlan.preflightBlockers.isNotEmpty()) {
                         Surface(
                             color = IceAmberContainer,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, IceAmber.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = IceAmber, modifier = Modifier.size(16.dp))
-                                    Text("Pre-Flight Notice", style = MaterialTheme.typography.labelLarge, color = IceAmber)
+                                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = IceAmber, modifier = Modifier.size(15.dp))
+                                    Text("Pre-Flight Notice", style = MaterialTheme.typography.labelMedium, color = IceAmber)
                                 }
                                 launchPlan.preflightBlockers.forEach { blocker ->
                                     Text("• $blocker", style = MaterialTheme.typography.bodySmall, color = IceTextPrimary)
@@ -451,272 +356,270 @@ fun HomeScreen(
             }
         }
 
-        // Quick Instance Switcher when multiple instances exist
-        if (instances.size > 1) {
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(instances, key = { it.id }) { inst ->
-                        val selected = inst.id == activeInstance?.id
-                        FilterChip(
-                            selected = selected,
-                            onClick = { viewModel.selectActiveInstance(inst) },
-                            label = { Text("${inst.name} (${inst.minecraftVersion})") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = IceDeepBlue,
-                                selectedLabelColor = IceCyan,
-                                containerColor = IceSurface,
-                                labelColor = IceTextSecondary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = IceOutline,
-                                selectedBorderColor = IceCyan.copy(alpha = 0.5f)
-                            )
+        // 3. Bottom Pill Action Row (Play Minecraft <ver>, Profile Picker, Secondary Pills)
+        item {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (activeInstance == null) {
+                    PurplePillAction(
+                        text = "Open Installed",
+                        icon = Icons.Rounded.PlayArrow,
+                        enabled = true,
+                        onClick = onOpenLibrary,
+                        modifier = Modifier.testTag("home_create_first_instance_button")
+                    )
+                } else {
+                    PurplePillAction(
+                        text = if (sessionState is ProcessSessionState.Running) "Running..." else "Play Minecraft ${activeInstance.minecraftVersion}",
+                        icon = Icons.Rounded.PlayArrow,
+                        enabled = sessionState !is ProcessSessionState.Running,
+                        onClick = { viewModel.launchInstance(activeInstance, activeProfile) },
+                        modifier = Modifier.testTag("launch_game_button")
+                    )
+
+                    if (!locallyInstalled) {
+                        DarkActionPill(
+                            text = "Install",
+                            icon = Icons.Rounded.Download,
+                            onClick = { viewModel.installOrRepairInstance(activeInstance, matchingManifest) },
+                            modifier = Modifier.testTag("home_download_client_button")
                         )
                     }
+
+                    // Profile / Instance Dropdown Pill
+                    Box {
+                        Surface(
+                            onClick = { profileMenuExpanded = true },
+                            color = IceSurface,
+                            shape = RoundedCornerShape(24.dp),
+                            border = BorderStroke(1.dp, IceOutline),
+                            modifier = Modifier.height(44.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = activeInstance.name,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                    color = IceTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Select profile",
+                                    tint = IceTextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = profileMenuExpanded,
+                            onDismissRequest = { profileMenuExpanded = false },
+                            containerColor = IceSurfaceElevated
+                        ) {
+                            instances.forEach { inst ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "${inst.name} (${inst.minecraftVersion})",
+                                            color = if (inst.id == activeInstance.id) IceCyan else IceTextPrimary
+                                        )
+                                    },
+                                    trailingIcon = if (inst.id == activeInstance.id) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = IceCyan) }
+                                    } else null,
+                                    onClick = {
+                                        viewModel.selectActiveInstance(inst)
+                                        profileMenuExpanded = false
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Manage Installations...", color = IceCyan) },
+                                onClick = {
+                                    profileMenuExpanded = false
+                                    onOpenLibrary()
+                                }
+                            )
+                        }
+                    }
                 }
-            }
-        }
 
-        // 4. 3-Column Quick Stats Row (Installations / Mods / Worlds)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HomeQuickStatTile(
-                    icon = Icons.Outlined.Folder,
-                    title = "Installations",
-                    subtitle = "${instances.size} installed",
-                    onClick = onOpenLibrary,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("home_stat_installations")
-                )
-                HomeQuickStatTile(
-                    icon = Icons.Outlined.Extension,
-                    title = "Mods",
-                    subtitle = "${installedMods.count { it.enabled }} active",
-                    onClick = onOpenMods,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("home_stat_mods")
-                )
-                HomeQuickStatTile(
+                DarkActionPill(
+                    text = "Worlds",
                     icon = Icons.Outlined.Public,
-                    title = "Worlds",
-                    subtitle = "${localWorlds.size} saves",
                     onClick = onOpenWorldsAndServers,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("home_stat_worlds")
+                    modifier = Modifier.testTag("quick_worlds_servers")
+                )
+
+                DarkActionPill(
+                    text = "Files",
+                    icon = Icons.Outlined.FolderOpen,
+                    onClick = onOpenFileManager,
+                    modifier = Modifier.testTag("quick_file_manager")
+                )
+
+                DarkActionPill(
+                    text = "Diagnostics",
+                    icon = Icons.Outlined.BugReport,
+                    onClick = { onOpenDiagnostics(null) },
+                    modifier = Modifier.testTag("quick_diagnostics")
                 )
             }
         }
 
-        // 5. Recent Activity & Launcher Studios List
+        // 4. Compact Hardware & Accounts Footer Strip
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Recent activity",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = IceTextPrimary
+                    text = "${hardware.deviceModel} • ${hardware.availableRamMb} / ${hardware.totalRamMb} MB free • ${hardware.thermalStatusLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = IceTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "See all",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = IceCyan,
-                    modifier = Modifier
-                        .clickable { onOpenDiagnostics(null) }
-                        .padding(vertical = 4.dp)
-                )
-            }
-        }
-
-        item {
-            val effBackend = GraphicsBackend.fromString(
-                launchPlan?.effectiveBackend?.name ?: activeInstance?.graphicsBackend ?: "AUTO"
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActivityStudioRow(
-                    icon = Icons.Rounded.History,
-                    title = activeInstance?.let { "Ready · ${it.name}" } ?: "ICE Core Engine",
-                    subtitle = "${effBackend.displayName.substringBefore(" (")} · ${activeProfile.displayName} profile",
-                    onClick = { onOpenDiagnostics(null) },
-                    testTag = "home_activity_engine"
-                )
-                ActivityStudioRow(
-                    icon = Icons.Rounded.Memory,
-                    title = "Device Telemetry",
-                    subtitle = "${hardware.availableRamMb} / ${hardware.totalRamMb} MB free · ${hardware.thermalStatusLabel}",
-                    onClick = { onOpenDiagnostics(null) },
-                    testTag = "home_activity_telemetry"
-                )
-                ActivityStudioRow(
-                    icon = Icons.Outlined.Face,
-                    title = "Accounts & Skin Studio",
-                    subtitle = "Offline & Microsoft profiles, 64×64 editor & capes",
+                Spacer(Modifier.width(8.dp))
+                Surface(
                     onClick = onOpenAccountsAndSkins,
-                    testTag = "quick_accounts_skins"
-                )
-                ActivityStudioRow(
-                    icon = Icons.Outlined.Public,
-                    title = "Worlds & Multiplayer",
-                    subtitle = "World backups, ZIP export & live server ping",
-                    onClick = onOpenWorldsAndServers,
-                    testTag = "quick_worlds_servers"
-                )
-                ActivityStudioRow(
-                    icon = Icons.Outlined.FolderOpen,
-                    title = "Instance File Manager",
-                    subtitle = "Scoped instance explorer & ZIP tools",
-                    onClick = onOpenFileManager,
-                    testTag = "quick_file_manager"
-                )
-                ActivityStudioRow(
-                    icon = Icons.Outlined.BugReport,
-                    title = "Crash & AI Diagnostics",
-                    subtitle = "Log analyzer, screenshot inspector & compatibility guide",
-                    onClick = { onOpenDiagnostics(null) },
-                    testTag = "quick_diagnostics"
-                )
+                    color = IceSurface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, IceOutline),
+                    modifier = Modifier.testTag("quick_accounts_skins")
+                ) {
+                    Text(
+                        text = "Skins & Accounts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IceTextSecondary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HeroPillBadge(text: String) {
-    Surface(
-        color = IceVoid.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+private fun BulletFeatureLine(text: String) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
+            text = "•",
+            style = MaterialTheme.typography.bodySmall,
+            color = IceTextSecondary
+        )
+        Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = IceTextPrimary,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            style = MaterialTheme.typography.bodySmall,
+            color = IceTextSecondary
         )
     }
 }
 
 @Composable
-private fun HomeQuickStatTile(
+private fun CompactStatusTag(text: String) {
+    Surface(
+        color = IceSurfaceElevated,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, IceOutline)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = IceTextSecondary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun PurplePillAction(
+    text: String,
     icon: ImageVector,
-    title: String,
-    subtitle: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(24.dp)
+    val brush = if (enabled) {
+        Brush.horizontalGradient(listOf(IceCyan, IceGlacier))
+    } else {
+        Brush.horizontalGradient(listOf(IceSurfaceElevated, IceSurfaceElevated))
+    }
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(brush)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) IceTextPrimary else IceTextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) IceTextPrimary else IceTextSecondary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun DarkActionPill(
+    text: String,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
         color = IceSurface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, IceOutline),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(IceSurfaceElevated),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = IceCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = IceTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = IceTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActivityStudioRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        onClick = onClick,
-        color = IceSurface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, IceOutline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
+        modifier = modifier.height(44.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(IceSurfaceElevated),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = IceCyan,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = IceTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = IceTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = icon,
                 contentDescription = null,
                 tint = IceTextSecondary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                color = IceTextPrimary,
+                maxLines = 1
             )
         }
     }

@@ -5,23 +5,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class ControlActionType(val label: String, val defaultKeyLabel: String) {
-    JOYSTICK("Virtual Joystick", "WASD"),
+    JOYSTICK("Virtual Joystick", "Movement"),
     FORWARD("Forward", "W"),
     BACKWARD("Backward", "S"),
     LEFT("Strafe Left", "A"),
     RIGHT("Strafe Right", "D"),
-    JUMP("Jump", "SPACE"),
-    SNEAK("Sneak", "SHIFT"),
-    SPRINT("Sprint", "CTRL"),
-    ATTACK("Attack / Break", "LMB"),
-    USE_ITEM("Use / Place", "RMB"),
-    INVENTORY("Inventory", "E"),
-    DROP_ITEM("Drop Item", "Q"),
-    CHAT("Chat", "T"),
-    PAUSE("Pause / Esc", "ESC"),
-    PERSPECTIVE("Perspective", "F5"),
-    HOTBAR_NEXT("Hotbar Next", "SCROLL+"),
-    CAMERA_PAD("Camera Pad", "LOOK")
+    JUMP("Jump", "JUMP"),
+    SNEAK("Sneak", "SNEAK"),
+    SPRINT("Sprint", "SPRINT"),
+    ATTACK("Attack / Primary", "PRI"),
+    USE_ITEM("Use / Secondary", "SEC"),
+    INVENTORY("Inventory", "INV"),
+    DROP_ITEM("Drop Item", "DROP"),
+    CHAT("Chat", "CHAT"),
+    PAUSE("Pause / Debug", "DEBUG"),
+    PERSPECTIVE("Perspective", "3RD"),
+    HOTBAR_NEXT("Tab / Hotbar", "TAB"),
+    CAMERA_PAD("Mouse / Look", "MOUSE")
 }
 
 enum class ButtonShape(val label: String) {
@@ -58,11 +58,13 @@ data class TouchButtonConfig(
     val label: String,
     val xFraction: Float, // 0f..1f
     val yFraction: Float, // 0f..1f
-    val sizeDp: Float,    // 48f..140f
+    val sizeDp: Float,    // 48f..160f
     val opacity: Float,   // 0.15f..1f
     val colorHex: Long,
     val shape: ButtonShape,
-    val tapBehavior: TapBehavior
+    val tapBehavior: TapBehavior,
+    val widthDp: Float = sizeDp,
+    val heightDp: Float = sizeDp
 )
 
 data class HardwareKeyBinding(
@@ -89,6 +91,8 @@ object TouchControlCodec {
                     put("x", b.xFraction.toDouble())
                     put("y", b.yFraction.toDouble())
                     put("size", b.sizeDp.toDouble())
+                    put("w", b.widthDp.toDouble())
+                    put("h", b.heightDp.toDouble())
                     put("opacity", b.opacity.toDouble())
                     put("color", b.colorHex)
                     put("shape", b.shape.name)
@@ -108,20 +112,25 @@ object TouchControlCodec {
                 val action = ControlActionType.entries.firstOrNull { it.name == obj.optString("action") }
                     ?: ControlActionType.JUMP
                 val shape = ButtonShape.entries.firstOrNull { it.name == obj.optString("shape") }
-                    ?: ButtonShape.CIRCLE
+                    ?: ButtonShape.ROUNDED
                 val tap = TapBehavior.entries.firstOrNull { it.name == obj.optString("tap") }
                     ?: TapBehavior.TAP
+                val sz = obj.optDouble("size", 64.0).toFloat().coerceIn(44f, 160f)
+                val w = obj.optDouble("w", sz.toDouble()).toFloat().coerceIn(44f, 180f)
+                val h = obj.optDouble("h", sz.toDouble()).toFloat().coerceIn(40f, 160f)
                 TouchButtonConfig(
                     id = obj.optString("id", "btn_$i"),
                     action = action,
                     label = obj.optString("label", action.defaultKeyLabel),
                     xFraction = obj.optDouble("x", 0.5).toFloat().coerceIn(0.05f, 0.95f),
                     yFraction = obj.optDouble("y", 0.5).toFloat().coerceIn(0.08f, 0.92f),
-                    sizeDp = obj.optDouble("size", 60.0).toFloat().coerceIn(48f, 140f),
-                    opacity = obj.optDouble("opacity", 0.8).toFloat().coerceIn(0.15f, 1f),
-                    colorHex = obj.optLong("color", 0xFF38BDF8L),
+                    sizeDp = sz,
+                    opacity = obj.optDouble("opacity", 0.85).toFloat().coerceIn(0.15f, 1f),
+                    colorHex = obj.optLong("color", 0xFF9C78F7L),
                     shape = shape,
-                    tapBehavior = tap
+                    tapBehavior = tap,
+                    widthDp = w,
+                    heightDp = h
                 )
             }
         } catch (_: Exception) {
@@ -132,37 +141,42 @@ object TouchControlCodec {
     fun presetButtons(preset: ControlPreset, leftHanded: Boolean): List<TouchButtonConfig> {
         val base = when (preset) {
             ControlPreset.MINIMAL -> listOf(
-                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "MOVE", 0.16f, 0.72f, 110f, 0.72f, 0xFF38BDF8L, ButtonShape.CIRCLE, TapBehavior.HOLD),
-                TouchButtonConfig("jmp", ControlActionType.JUMP, "JMP", 0.85f, 0.76f, 64f, 0.82f, 0xFF2DD4BFL, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("atk", ControlActionType.ATTACK, "ATK", 0.84f, 0.52f, 60f, 0.82f, 0xFFFB7185L, ButtonShape.CIRCLE, TapBehavior.HOLD),
-                TouchButtonConfig("use", ControlActionType.USE_ITEM, "USE", 0.72f, 0.68f, 56f, 0.82f, 0xFFFBBF24L, ButtonShape.CIRCLE, TapBehavior.TAP)
+                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "Movement", 0.16f, 0.74f, 110f, 0.82f, 0xFF9C78F7L, ButtonShape.CIRCLE, TapBehavior.HOLD),
+                TouchButtonConfig("jmp", ControlActionType.JUMP, "JUMP", 0.84f, 0.74f, 76f, 0.85f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 88f, heightDp = 76f),
+                TouchButtonConfig("pri", ControlActionType.ATTACK, "PRI", 0.12f, 0.24f, 84f, 0.82f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 92f, heightDp = 78f),
+                TouchButtonConfig("sec", ControlActionType.USE_ITEM, "SEC", 0.26f, 0.24f, 84f, 0.82f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 92f, heightDp = 78f)
             )
             ControlPreset.PVP -> listOf(
-                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "MOVE", 0.15f, 0.72f, 114f, 0.78f, 0xFF38BDF8L, ButtonShape.CIRCLE, TapBehavior.HOLD),
-                TouchButtonConfig("spr", ControlActionType.SPRINT, "SPR", 0.14f, 0.42f, 54f, 0.85f, 0xFF2DD4BFL, ButtonShape.ROUNDED, TapBehavior.HOLD),
-                TouchButtonConfig("snk", ControlActionType.SNEAK, "SNK", 0.27f, 0.82f, 52f, 0.8f, 0xFF94A3B8L, ButtonShape.ROUNDED, TapBehavior.HOLD),
-                TouchButtonConfig("atk", ControlActionType.ATTACK, "HIT", 0.84f, 0.56f, 72f, 0.9f, 0xFFFB7185L, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("use", ControlActionType.USE_ITEM, "BLK", 0.72f, 0.64f, 64f, 0.85f, 0xFFFBBF24L, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("jmp", ControlActionType.JUMP, "JMP", 0.86f, 0.80f, 64f, 0.85f, 0xFF38BDF8L, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("inv", ControlActionType.INVENTORY, "INV", 0.50f, 0.14f, 50f, 0.7f, 0xFF7DD3FCL, ButtonShape.ROUNDED, TapBehavior.TAP)
+                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "Movement", 0.15f, 0.74f, 112f, 0.85f, 0xFF9C78F7L, ButtonShape.CIRCLE, TapBehavior.HOLD),
+                TouchButtonConfig("spr", ControlActionType.SPRINT, "SPRINT", 0.74f, 0.54f, 62f, 0.85f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 78f, heightDp = 48f),
+                TouchButtonConfig("snk", ControlActionType.SNEAK, "SNEAK", 0.86f, 0.76f, 82f, 0.85f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 92f, heightDp = 68f),
+                TouchButtonConfig("pri", ControlActionType.ATTACK, "PRI", 0.10f, 0.23f, 88f, 0.9f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 96f, heightDp = 82f),
+                TouchButtonConfig("sec", ControlActionType.USE_ITEM, "SEC", 0.25f, 0.23f, 88f, 0.88f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 96f, heightDp = 82f),
+                TouchButtonConfig("jmp", ControlActionType.JUMP, "JUMP", 0.75f, 0.21f, 92f, 0.88f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 104f, heightDp = 82f),
+                TouchButtonConfig("inv", ControlActionType.INVENTORY, "INV", 0.71f, 0.88f, 64f, 0.82f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 70f, heightDp = 56f)
             )
             ControlPreset.COMPACT -> listOf(
-                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "MOVE", 0.14f, 0.76f, 96f, 0.75f, 0xFF38BDF8L, ButtonShape.CIRCLE, TapBehavior.HOLD),
-                TouchButtonConfig("jmp", ControlActionType.JUMP, "JMP", 0.86f, 0.78f, 54f, 0.8f, 0xFF2DD4BFL, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("atk", ControlActionType.ATTACK, "ATK", 0.86f, 0.56f, 52f, 0.8f, 0xFFFB7185L, ButtonShape.CIRCLE, TapBehavior.HOLD),
-                TouchButtonConfig("use", ControlActionType.USE_ITEM, "USE", 0.74f, 0.68f, 52f, 0.8f, 0xFFFBBF24L, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("inv", ControlActionType.INVENTORY, "INV", 0.50f, 0.14f, 48f, 0.72f, 0xFF7DD3FCL, ButtonShape.ROUNDED, TapBehavior.TAP),
-                TouchButtonConfig("cht", ControlActionType.CHAT, "CHAT", 0.88f, 0.16f, 48f, 0.72f, 0xFF94A3B8L, ButtonShape.ROUNDED, TapBehavior.TAP)
+                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "Movement", 0.15f, 0.76f, 98f, 0.82f, 0xFF9C78F7L, ButtonShape.CIRCLE, TapBehavior.HOLD),
+                TouchButtonConfig("jmp", ControlActionType.JUMP, "JUMP", 0.84f, 0.76f, 70f, 0.84f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 82f, heightDp = 68f),
+                TouchButtonConfig("pri", ControlActionType.ATTACK, "PRI", 0.12f, 0.23f, 80f, 0.82f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 86f, heightDp = 74f),
+                TouchButtonConfig("sec", ControlActionType.USE_ITEM, "SEC", 0.26f, 0.23f, 80f, 0.82f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 86f, heightDp = 74f),
+                TouchButtonConfig("inv", ControlActionType.INVENTORY, "INV", 0.72f, 0.88f, 56f, 0.8f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 62f, heightDp = 50f),
+                TouchButtonConfig("cht", ControlActionType.CHAT, "CHAT", 0.88f, 0.26f, 56f, 0.8f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 66f, heightDp = 50f)
             )
             ControlPreset.SURVIVAL, ControlPreset.CREATIVE, ControlPreset.DEFAULT, ControlPreset.CUSTOM -> listOf(
-                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "MOVE", 0.16f, 0.72f, 114f, 0.78f, 0xFF38BDF8L, ButtonShape.CIRCLE, TapBehavior.HOLD),
-                TouchButtonConfig("snk", ControlActionType.SNEAK, "SNK", 0.14f, 0.42f, 52f, 0.78f, 0xFF94A3B8L, ButtonShape.ROUNDED, TapBehavior.HOLD),
-                TouchButtonConfig("jmp", ControlActionType.JUMP, "JMP", 0.86f, 0.78f, 64f, 0.84f, 0xFF2DD4BFL, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("atk", ControlActionType.ATTACK, "ATK", 0.86f, 0.52f, 62f, 0.84f, 0xFFFB7185L, ButtonShape.CIRCLE, TapBehavior.HOLD),
-                TouchButtonConfig("use", ControlActionType.USE_ITEM, "USE", 0.73f, 0.66f, 58f, 0.84f, 0xFFFBBF24L, ButtonShape.CIRCLE, TapBehavior.TAP),
-                TouchButtonConfig("inv", ControlActionType.INVENTORY, "INV", 0.50f, 0.14f, 50f, 0.75f, 0xFF7DD3FCL, ButtonShape.ROUNDED, TapBehavior.TAP),
-                TouchButtonConfig("cht", ControlActionType.CHAT, "CHAT", 0.84f, 0.16f, 50f, 0.75f, 0xFF94A3B8L, ButtonShape.ROUNDED, TapBehavior.TAP),
-                TouchButtonConfig("esc", ControlActionType.PAUSE, "ESC", 0.12f, 0.16f, 50f, 0.75f, 0xFF94A3B8L, ButtonShape.ROUNDED, TapBehavior.TAP)
+                TouchButtonConfig("joy", ControlActionType.JOYSTICK, "Movement", 0.16f, 0.77f, 108f, 0.86f, 0xFF9C78F7L, ButtonShape.CIRCLE, TapBehavior.HOLD),
+                TouchButtonConfig("pri", ControlActionType.ATTACK, "PRI", 0.10f, 0.23f, 90f, 0.86f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 96f, heightDp = 82f),
+                TouchButtonConfig("sec", ControlActionType.USE_ITEM, "SEC", 0.25f, 0.23f, 90f, 0.86f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 96f, heightDp = 82f),
+                TouchButtonConfig("jmp", ControlActionType.JUMP, "JUMP", 0.73f, 0.21f, 94f, 0.88f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 104f, heightDp = 82f),
+                TouchButtonConfig("mouse", ControlActionType.CAMERA_PAD, "MOUSE", 0.87f, 0.14f, 54f, 0.84f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 68f, heightDp = 46f),
+                TouchButtonConfig("tab", ControlActionType.HOTBAR_NEXT, "TAB", 0.87f, 0.27f, 50f, 0.84f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 58f, heightDp = 46f),
+                TouchButtonConfig("dbg", ControlActionType.PAUSE, "DEBUG", 0.79f, 0.40f, 54f, 0.84f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 64f, heightDp = 46f),
+                TouchButtonConfig("cht", ControlActionType.CHAT, "CHAT", 0.88f, 0.40f, 58f, 0.84f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 70f, heightDp = 54f),
+                TouchButtonConfig("drp", ControlActionType.DROP_ITEM, "DROP", 0.94f, 0.34f, 52f, 0.84f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 60f, heightDp = 46f),
+                TouchButtonConfig("persp", ControlActionType.PERSPECTIVE, "3RD", 0.94f, 0.46f, 50f, 0.84f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 56f, heightDp = 46f),
+                TouchButtonConfig("spr", ControlActionType.SPRINT, "SPRINT", 0.75f, 0.56f, 56f, 0.85f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 72f, heightDp = 46f),
+                TouchButtonConfig("snk", ControlActionType.SNEAK, "SNEAK", 0.85f, 0.77f, 82f, 0.86f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.HOLD, widthDp = 96f, heightDp = 68f),
+                TouchButtonConfig("inv", ControlActionType.INVENTORY, "INV", 0.70f, 0.87f, 60f, 0.86f, 0xFF9C78F7L, ButtonShape.ROUNDED, TapBehavior.TAP, widthDp = 70f, heightDp = 54f)
             )
         }
         return if (!leftHanded) base else base.map { it.copy(xFraction = (1f - it.xFraction).coerceIn(0.05f, 0.95f)) }

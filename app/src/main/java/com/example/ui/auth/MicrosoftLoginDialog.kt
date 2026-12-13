@@ -79,9 +79,9 @@ fun MicrosoftLoginDialog(
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = IceMint)
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Microsoft Account Sign-In", style = MaterialTheme.typography.titleSmall)
+                            Text("Microsoft Sign-In", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "login.live.com • Official Xbox & Minecraft Auth",
+                                text = "Sign in to your Xbox & Minecraft account",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

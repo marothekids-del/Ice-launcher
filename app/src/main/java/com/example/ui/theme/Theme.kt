@@ -9,17 +9,17 @@ import androidx.compose.ui.unit.dp
 
 private val IceDarkColorScheme = darkColorScheme(
     primary = IceCyan,
-    onPrimary = IceVoid,
+    onPrimary = IceTextPrimary,
     primaryContainer = IceDeepBlue,
     onPrimaryContainer = IceCyanBright,
-    secondary = IceCyan,
+    secondary = IceMint,
     onSecondary = IceVoid,
     secondaryContainer = IceSurfaceElevated,
     onSecondaryContainer = IceTextPrimary,
-    tertiary = IceMint,
+    tertiary = IceAmber,
     onTertiary = IceVoid,
-    tertiaryContainer = IceMintContainer,
-    onTertiaryContainer = IceMint,
+    tertiaryContainer = IceAmberContainer,
+    onTertiaryContainer = IceAmber,
     error = IceCrimson,
     onError = IceVoid,
     errorContainer = IceCrimsonContainer,
@@ -43,7 +43,7 @@ val IceShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(18.dp),
     extraLarge = RoundedCornerShape(24.dp)
 )
 
