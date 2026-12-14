@@ -299,14 +299,26 @@ fun LibraryScreen(
             if (downloadProgress != null) {
                 item {
                     val dp = downloadProgress!!
+                    val speedText = when {
+                        dp.speedBytesPerSec >= 1_048_576L -> "${"%.1f".format(dp.speedBytesPerSec / 1_048_576.0)} MB/s"
+                        dp.speedBytesPerSec >= 1024L -> "${dp.speedBytesPerSec / 1024L} KB/s"
+                        else -> ""
+                    }
                     IcePanelCard(borderColor = IceCyan.copy(alpha = 0.55f)) {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(dp.stage, style = MaterialTheme.typography.titleSmall, color = IceCyan)
-                                Text("${dp.completedItems}/${dp.totalItems}", style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(dp.stage, style = MaterialTheme.typography.titleSmall, color = IceCyan, modifier = Modifier.weight(1f))
+                                Text(
+                                    text = listOfNotNull("${dp.percent}%", "${dp.completedItems}/${dp.totalItems}", speedText.ifBlank { null }).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
                             }
                             LinearProgressIndicator(
                                 progress = { dp.fraction },
@@ -317,13 +329,28 @@ fun LibraryScreen(
                                 color = IceCyan,
                                 trackColor = IceOutline
                             )
-                            Text(
-                                text = dp.currentFile,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = IceTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = dp.currentFile,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = IceTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "Cancel",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = IceCrimson,
+                                    modifier = Modifier
+                                        .clickable { viewModel.cancelActiveDownload() }
+                                        .padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -383,12 +410,14 @@ fun LibraryScreen(
             } else {
                 items(filteredInstances, key = { it.id }) { inst ->
                     val isActive = inst.id == activeInstanceId
+                    val loader = ModLoader.fromString(inst.modLoader)
                     val isLocallyInstalled = viewModel.iceCore.versionClient.isVersionInstalledLocally(
                         inst.id,
-                        inst.minecraftVersion
+                        inst.minecraftVersion,
+                        loader,
+                        inst.loaderVersion
                     )
                     val manifestEntry = versions.firstOrNull { it.id == inst.minecraftVersion }
-                    val loader = ModLoader.fromString(inst.modLoader)
                     val ramGb = inst.allocatedRamMb / 1024.0
                     val ramLabel = if (ramGb % 1.0 == 0.0) "${ramGb.toInt()} GB" else "${"%.1f".format(ramGb)} GB"
 
@@ -580,7 +609,7 @@ fun LibraryScreen(
             initial = editingInstance,
             versions = versions,
             maxSafeRamMb = viewModel.iceCore.memoryAdvisor.calculatePlan(hardware, PerformanceProfile.BALANCED).maxSafeHeapMb,
-            onFetchFabricLoader = { mcVer -> viewModel.iceCore.modrinthClient.fetchLatestFabricLoaderVersion(mcVer) },
+            onResolveLoaderVersion = { loader, mcVer -> viewModel.resolveSuggestedLoaderVersion(loader, mcVer) },
             suggestedOptiFine = { mcVer -> viewModel.iceCore.modrinthClient.suggestedOptiFineVersion(mcVer) },
             requiredJavaForMc = { mcVer -> viewModel.iceCore.javaRuntimeManager.requiredJavaMajorForMinecraft(mcVer) },
             onDismiss = { showCreateDialog = false },
@@ -620,7 +649,7 @@ private fun InstanceEditorDialog(
     initial: GameInstance?,
     versions: List<MinecraftVersionEntry>,
     maxSafeRamMb: Int,
-    onFetchFabricLoader: suspend (String) -> Result<String>,
+    onResolveLoaderVersion: suspend (ModLoader, String) -> Result<String>,
     suggestedOptiFine: (String) -> String,
     requiredJavaForMc: (String) -> Int,
     onDismiss: () -> Unit,
@@ -690,19 +719,12 @@ private fun InstanceEditorDialog(
                             selected = modLoader == loader,
                             onClick = {
                                 modLoader = loader
-                                when (loader) {
-                                    ModLoader.FABRIC -> {
-                                        scope.launch {
-                                            onFetchFabricLoader(mcVersion).onSuccess { loaderVersion = it }
-                                        }
+                                if (loader == ModLoader.VANILLA) {
+                                    loaderVersion = ""
+                                } else {
+                                    scope.launch {
+                                        onResolveLoaderVersion(loader, mcVersion).onSuccess { loaderVersion = it }
                                     }
-                                    ModLoader.OPTIFINE -> {
-                                        loaderVersion = suggestedOptiFine(mcVersion)
-                                    }
-                                    ModLoader.VANILLA -> {
-                                        loaderVersion = ""
-                                    }
-                                    else -> Unit
                                 }
                             },
                             label = { Text(loader.displayName) }

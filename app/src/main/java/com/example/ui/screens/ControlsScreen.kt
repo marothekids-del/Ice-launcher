@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.local.ControlLayout
+import com.example.core.local.GameInstance
 import com.example.features.controls.ButtonShape
 import com.example.features.controls.ControlActionType
 import com.example.features.controls.ControlPreset
@@ -99,6 +100,7 @@ import com.example.features.controls.JoystickMode
 import com.example.features.controls.TapBehavior
 import com.example.features.controls.TouchButtonConfig
 import com.example.features.controls.TouchControlCodec
+import com.example.features.controls.TouchInputBridge
 import com.example.ui.components.IcePanelCard
 import com.example.ui.components.IceSecondaryButton
 import com.example.ui.components.IceSectionHeader
@@ -133,7 +135,12 @@ fun ControlsScreen(
 ) {
     val context = LocalContext.current
     val layoutsState by viewModel.controlLayouts.collectAsStateWithLifecycle()
+    val instancesState by viewModel.instances.collectAsStateWithLifecycle()
+    val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val savedLayouts = (layoutsState as? UiState.Success)?.data.orEmpty()
+    val instances = (instancesState as? UiState.Success)?.data.orEmpty()
+    val activeInstanceId = (profileState as? UiState.Success)?.data?.activeInstanceId
+    val activeInstance = instances.firstOrNull { it.id == activeInstanceId } ?: instances.firstOrNull()
 
     var subTab by remember { mutableIntStateOf(0) } // 0 = Touch Studio, 1 = Hardware & Gamepad
 
@@ -145,14 +152,20 @@ fun ControlsScreen(
         if (subTab == 0) {
             TouchControlStudioTab(
                 savedLayouts = savedLayouts,
+                activeInstance = activeInstance,
+                touchInputBridge = viewModel.touchInputBridge,
                 onSaveLayout = { viewModel.saveControlLayout(it) },
+                onAssignLayoutToInstance = { inst, layout -> viewModel.assignControlLayoutToInstance(inst, layout) },
                 onShowBanner = { viewModel.showBanner(it) },
                 onOpenHardware = { subTab = 1 },
                 onBack = onBack,
                 context = context
             )
         } else {
-            HardwareControlsTab(onBackToTouch = { subTab = 0 })
+            HardwareControlsTab(
+                touchInputBridge = viewModel.touchInputBridge,
+                onBackToTouch = { subTab = 0 }
+            )
         }
     }
 }
@@ -161,7 +174,10 @@ fun ControlsScreen(
 @Composable
 private fun TouchControlStudioTab(
     savedLayouts: List<ControlLayout>,
+    activeInstance: GameInstance?,
+    touchInputBridge: TouchInputBridge,
     onSaveLayout: (ControlLayout) -> Unit,
+    onAssignLayoutToInstance: (GameInstance, ControlLayout) -> Unit,
     onShowBanner: (String) -> Unit,
     onOpenHardware: () -> Unit,
     onBack: () -> Unit,
@@ -178,6 +194,7 @@ private fun TouchControlStudioTab(
     var gridSnap by remember { mutableStateOf(true) }
     var testMode by remember { mutableStateOf(false) }
     var testedButtonId by remember { mutableStateOf<String?>(null) }
+    var lastDispatchedSummary by remember { mutableStateOf<String?>(null) }
 
     var showStudioSettingsSheet by remember { mutableStateOf(false) }
     var showPropsSheet by remember { mutableStateOf(false) }
@@ -356,8 +373,22 @@ private fun TouchControlStudioTab(
                             shape = shape
                         )
                         .clickable {
-                            if (testMode) testedButtonId = btn.id
-                            else selectedButtonId = btn.id
+                            if (testMode) {
+                                testedButtonId = btn.id
+                                if (btn.action == ControlActionType.JOYSTICK) {
+                                    val events = touchInputBridge.updateJoystickVector(0f, -0.8f)
+                                    touchInputBridge.updateJoystickVector(0f, 0f)
+                                    lastDispatchedSummary = events.firstOrNull()?.let {
+                                        "${it.label} (Key ${it.androidKeyCode ?: "N/A"})"
+                                    } ?: "Joystick Vector"
+                                } else {
+                                    val downEv = touchInputBridge.dispatchAction(btn.action, isDown = true)
+                                    touchInputBridge.dispatchAction(btn.action, isDown = false)
+                                    lastDispatchedSummary = "${downEv.label} (Key ${downEv.androidKeyCode ?: "Mouse"})"
+                                }
+                            } else {
+                                selectedButtonId = btn.id
+                            }
                         }
                         .pointerInput(btn.id, testMode, gridSnap, canvasW, canvasH) {
                             if (!testMode) {
@@ -657,7 +688,7 @@ private fun TouchControlStudioTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = testedButtonId?.let { id ->
+                        text = lastDispatchedSummary ?: testedButtonId?.let { id ->
                             "Pressed: ${buttons.firstOrNull { it.id == id }?.label ?: id}"
                         } ?: "Test Mode Active — tap any HUD button",
                         style = MaterialTheme.typography.labelMedium,
@@ -670,6 +701,8 @@ private fun TouchControlStudioTab(
                         modifier = Modifier.clickable {
                             testMode = false
                             testedButtonId = null
+                            lastDispatchedSummary = null
+                            touchInputBridge.releaseAll()
                         }
                     )
                 }
@@ -818,6 +851,27 @@ private fun TouchControlStudioTab(
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = IceCyan)
                         Spacer(Modifier.width(4.dp))
                         Text("Export JSON", color = IceTextPrimary)
+                    }
+                }
+
+                if (activeInstance != null) {
+                    val currentLayoutObj = savedLayouts.firstOrNull { it.id == activeLayoutId }
+                    if (currentLayoutObj != null) {
+                        val isAssigned = activeInstance.controlLayoutId == currentLayoutObj.id
+                        OutlinedButton(
+                            onClick = { onAssignLayoutToInstance(activeInstance, currentLayoutObj) },
+                            border = BorderStroke(1.dp, if (isAssigned) IceMint else IceCyan.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isAssigned) {
+                                    "Bound to ${activeInstance.name}"
+                                } else {
+                                    "Bind '${currentLayoutObj.name}' to ${activeInstance.name}"
+                                },
+                                color = if (isAssigned) IceMint else IceCyan
+                            )
+                        }
                     }
                 }
 
@@ -999,9 +1053,12 @@ private fun androidx.compose.foundation.layout.BoxScope.ResizeHandleDot(
 }
 
 @Composable
-private fun HardwareControlsTab(onBackToTouch: () -> Unit) {
+private fun HardwareControlsTab(
+    touchInputBridge: TouchInputBridge,
+    onBackToTouch: () -> Unit
+) {
     var bindings by remember { mutableStateOf(TouchControlCodec.defaultHardwareBindings()) }
-    var gamepadSettings by remember { mutableStateOf(GamepadSettings()) }
+    var gamepadSettings by remember { mutableStateOf(GamepadSettings(deadZone = touchInputBridge.deadZone, lookSensitivity = touchInputBridge.lookSensitivity)) }
     var captureMouse by remember { mutableStateOf(true) }
     var remappingAction by remember { mutableStateOf<ControlActionType?>(null) }
 
@@ -1058,7 +1115,10 @@ private fun HardwareControlsTab(onBackToTouch: () -> Unit) {
                     Text("Stick Dead-Zone: ${(gamepadSettings.deadZone * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
                     Slider(
                         value = gamepadSettings.deadZone,
-                        onValueChange = { gamepadSettings = gamepadSettings.copy(deadZone = it) },
+                        onValueChange = {
+                            gamepadSettings = gamepadSettings.copy(deadZone = it)
+                            touchInputBridge.deadZone = it
+                        },
                         valueRange = 0.05f..0.35f,
                         colors = SliderDefaults.colors(
                             thumbColor = IceTextPrimary,
@@ -1069,7 +1129,10 @@ private fun HardwareControlsTab(onBackToTouch: () -> Unit) {
                     Text("Gamepad Look Sensitivity: ${"%.2f".format(gamepadSettings.lookSensitivity)}x", style = MaterialTheme.typography.labelMedium)
                     Slider(
                         value = gamepadSettings.lookSensitivity,
-                        onValueChange = { gamepadSettings = gamepadSettings.copy(lookSensitivity = it) },
+                        onValueChange = {
+                            gamepadSettings = gamepadSettings.copy(lookSensitivity = it)
+                            touchInputBridge.lookSensitivity = it
+                        },
                         valueRange = 0.5f..3.0f,
                         colors = SliderDefaults.colors(
                             thumbColor = IceTextPrimary,
@@ -1134,6 +1197,7 @@ private fun HardwareControlsTab(onBackToTouch: () -> Unit) {
                                 bindings = bindings.map {
                                     if (it.action == action) it.copy(androidKeyCode = code, keyLabel = label) else it
                                 }
+                                touchInputBridge.updateBindings(bindings)
                                 remappingAction = null
                                 true
                             } else false

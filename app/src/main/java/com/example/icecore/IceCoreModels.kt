@@ -103,7 +103,10 @@ data class GraphicsRecommendation(
     val recommendedResolutionPercent: Int,
     val reason: String,
     val compatibilityWarning: String?,
-    val envVars: Map<String, String>
+    val envVars: Map<String, String>,
+    val isNativeLibAvailable: Boolean = false,
+    val detectedNativeLibPath: String? = null,
+    val requiredLibraryNames: List<String> = emptyList()
 )
 
 data class JavaRuntimeInfo(
@@ -114,7 +117,12 @@ data class JavaRuntimeInfo(
     val installed: Boolean,
     val integrityVerified: Boolean,
     val sourceNote: String,
-    val isCustomImported: Boolean = false
+    val isCustomImported: Boolean = false,
+    val detectedMajorVersion: Int? = null,
+    val detectedArch: String = "",
+    val executableVerified: Boolean = false,
+    val verificationDetail: String = "",
+    val licenseNote: String = "OpenJDK (GPLv2 + Classpath Exception) — user-supplied ARM64 build"
 )
 
 enum class CrashCategory(val displayName: String) {
@@ -154,7 +162,16 @@ data class LaunchPlan(
     val gameDirPath: String,
     val commandLinePreview: String,
     val preflightBlockers: List<String>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val mainClass: String = "net.minecraft.client.main.Main",
+    val classpathJars: List<String> = emptyList(),
+    val nativesDirPath: String = "",
+    val assetsRootPath: String = "",
+    val assetsIndexId: String = "",
+    val gameArgs: List<String> = emptyList(),
+    val resolvedVersionChain: List<String> = emptyList(),
+    val javaBinaryPath: String? = null,
+    val isReadyToExecute: Boolean = false
 )
 
 sealed interface ProcessSessionState {
@@ -165,7 +182,8 @@ sealed interface ProcessSessionState {
         val minecraftVersion: String,
         val backend: GraphicsBackend,
         val startedAtMs: Long,
-        val logLines: List<String>
+        val logLines: List<String>,
+        val activeProcessAlive: Boolean = true
     ) : ProcessSessionState
     data class Exited(
         val instanceName: String,

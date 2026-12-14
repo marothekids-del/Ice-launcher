@@ -87,6 +87,7 @@ object IceThemeState {
     private const val KEY_ACCENT = "accent_preset"
     private const val KEY_AUTO_DOWNLOAD = "auto_download_on_play"
     private const val KEY_COMPACT_CARDS = "compact_cards"
+    private const val KEY_ACQUIRE_WAKELOCK = "acquire_wakelock"
 
     var mode by mutableStateOf(IceThemeMode.OBSIDIAN)
         private set
@@ -95,6 +96,8 @@ object IceThemeState {
     var autoDownloadOnPlay by mutableStateOf(true)
         private set
     var compactCards by mutableStateOf(false)
+        private set
+    var acquireWakeLock by mutableStateOf(true)
         private set
     var palette by mutableStateOf(buildPalette(IceThemeMode.OBSIDIAN, IceAccentPreset.PURPLE))
         private set
@@ -109,6 +112,7 @@ object IceThemeState {
         } ?: IceAccentPreset.PURPLE
         autoDownloadOnPlay = prefs.getBoolean(KEY_AUTO_DOWNLOAD, true)
         compactCards = prefs.getBoolean(KEY_COMPACT_CARDS, false)
+        acquireWakeLock = prefs.getBoolean(KEY_ACQUIRE_WAKELOCK, true)
         mode = savedMode
         accent = savedAccent
         palette = buildPalette(savedMode, savedAccent)
@@ -138,6 +142,12 @@ object IceThemeState {
         compactCards = enabled
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_COMPACT_CARDS, enabled).apply()
+    }
+
+    fun setAcquireWakeLock(context: Context, enabled: Boolean) {
+        acquireWakeLock = enabled
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ACQUIRE_WAKELOCK, enabled).apply()
     }
 
     private fun buildPalette(mode: IceThemeMode, accent: IceAccentPreset): IcePalette {

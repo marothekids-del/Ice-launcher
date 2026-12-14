@@ -17,26 +17,52 @@ class CrashDiagnosisEngine {
         val lower = logs.lowercase()
 
         return when {
-            "is not installed in ice runtimes" in lower -> {
+            "is not installed in ice runtimes" in lower || "runtime incomplete" in lower -> {
                 CrashDiagnosis(
                     category = CrashCategory.RUNTIME_INCOMPATIBILITY,
-                    headline = "OpenJDK $javaVersion Runtime Not Imported",
-                    rootCause = "Minecraft $minecraftVersion requires OpenJDK $javaVersion (${hardware.primaryAbi}), which is not yet imported into ICE Runtimes.",
+                    headline = "OpenJDK $javaVersion Runtime Missing or Incomplete",
+                    rootCause = "Minecraft $minecraftVersion requires a verified OpenJDK $javaVersion (${hardware.primaryAbi}) installation with bin/java and libjvm.so.",
                     repairSteps = listOf(
-                        "Tap Import OpenJDK $javaVersion below or go to Settings > Java Runtime.",
-                        "Select a compatible ${hardware.primaryAbi} OpenJDK $javaVersion .zip or .tar.gz archive."
+                        "Open Settings > Java Runtimes.",
+                        "Import a compatible ${hardware.primaryAbi} OpenJDK $javaVersion .zip or .tar.gz archive via local storage."
                     ),
                     suggestedJavaVersion = javaVersion
                 )
             }
 
-            "client files are not downloaded yet" in lower -> {
+            "architecture mismatch" in lower || "elf" in lower && "mismatch" in lower -> {
+                CrashDiagnosis(
+                    category = CrashCategory.ANDROID_COMPATIBILITY,
+                    headline = "Java Runtime CPU Architecture Mismatch",
+                    rootCause = "The imported OpenJDK binary ABI does not match this device (${hardware.primaryAbi}).",
+                    repairSteps = listOf(
+                        "Remove the incompatible runtime in Settings > Java Runtimes.",
+                        "Import an ${hardware.primaryAbi} / aarch64 OpenJDK build."
+                    ),
+                    suggestedJavaVersion = javaVersion
+                )
+            }
+
+            "native translation library" in lower || "native graphics translation library" in lower || "not bundled in this apk" in lower -> {
+                CrashDiagnosis(
+                    category = CrashCategory.MISSING_LIBRARY,
+                    headline = "Native GLES Translation Library Missing (.so)",
+                    rootCause = "Desktop OpenGL -> OpenGL ES translation (${backend.displayName}) requires compiled Android native .so binaries that are not bundled in this APK or ice_renderers/.",
+                    repairSteps = listOf(
+                        "Bundle compiled Android ${hardware.primaryAbi} renderer libraries (e.g. libmobileglues.so or libgl4es.so) and LWJGL native bridges in jniLibs/ or ice_renderers/.",
+                        "Alternatively switch renderer only after matching .so binaries are present."
+                    ),
+                    suggestedBackend = backend
+                )
+            }
+
+            "client files are not downloaded yet" in lower || "client files are missing" in lower || "asset object" in lower || "library/client jars missing" in lower -> {
                 CrashDiagnosis(
                     category = CrashCategory.CORRUPTED_INSTALLATION,
-                    headline = "Minecraft Client Files Missing",
-                    rootCause = "Minecraft $minecraftVersion JAR and library files have not been downloaded for this instance yet.",
+                    headline = "Incomplete Minecraft Installation or Assets",
+                    rootCause = "Minecraft $minecraftVersion JARs, libraries, or asset objects are missing locally.",
                     repairSteps = listOf(
-                        "Tap Install on Home or in Installed Library to fetch official Mojang client files."
+                        "Connect to the internet and tap Install / Repair on Home or Library to download all Mojang artifacts and assets."
                     )
                 )
             }

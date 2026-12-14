@@ -33,6 +33,13 @@ data class LocalPackFile(
     val warning: String? = null
 )
 
+data class MrpackDownloadFile(
+    val relativePath: String,
+    val downloadUrl: String,
+    val sha1: String?,
+    val fileSize: Long
+)
+
 data class MrpackSummary(
     val name: String,
     val versionId: String,
@@ -40,7 +47,8 @@ data class MrpackSummary(
     val modLoader: String,
     val loaderVersion: String,
     val fileCount: Int,
-    val totalDownloadBytes: Long
+    val totalDownloadBytes: Long,
+    val downloadFiles: List<MrpackDownloadFile> = emptyList()
 )
 
 enum class ShaderQualityPreset(val displayName: String, val description: String) {
@@ -216,9 +224,30 @@ class ContentPackManager(private val context: Context) {
                 val filesArr = root.optJSONArray("files")
                 var totalBytes = 0L
                 val count = filesArr?.length() ?: 0
+                val parsedFiles = mutableListOf<MrpackDownloadFile>()
                 if (filesArr != null) {
                     for (i in 0 until filesArr.length()) {
-                        totalBytes += filesArr.getJSONObject(i).optLong("fileSize", 0L)
+                        val fObj = filesArr.getJSONObject(i)
+                        val envObj = fObj.optJSONObject("env")
+                        val clientEnv = envObj?.optString("client", "required") ?: "required"
+                        if (clientEnv.equals("unsupported", ignoreCase = true)) continue
+
+                        val relPath = fObj.optString("path", "").trimStart('/')
+                        val downloads = fObj.optJSONArray("downloads")
+                        val url = if (downloads != null && downloads.length() > 0) downloads.optString(0, "") else ""
+                        val sha1 = fObj.optJSONObject("hashes")?.optString("sha1", "")?.ifBlank { null }
+                        val fSize = fObj.optLong("fileSize", 0L)
+                        totalBytes += fSize
+                        if (relPath.isNotBlank() && url.isNotBlank()) {
+                            parsedFiles.add(
+                                MrpackDownloadFile(
+                                    relativePath = relPath,
+                                    downloadUrl = url,
+                                    sha1 = sha1,
+                                    fileSize = fSize
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -230,7 +259,8 @@ class ContentPackManager(private val context: Context) {
                         modLoader = loader,
                         loaderVersion = loaderVer,
                         fileCount = count,
-                        totalDownloadBytes = totalBytes
+                        totalDownloadBytes = totalBytes,
+                        downloadFiles = parsedFiles
                     )
                 )
             } catch (e: Exception) {
@@ -241,12 +271,38 @@ class ContentPackManager(private val context: Context) {
     private fun inspectFabricModMetadata(jarFile: File): Triple<String, String, String>? {
         return try {
             ZipFile(jarFile).use { zip ->
-                val entry = zip.getEntry("fabric.mod.json") ?: return null
-                val json = JSONObject(zip.getInputStream(entry).bufferedReader().readText())
-                val id = json.optString("id", jarFile.nameWithoutExtension)
-                val name = json.optString("name", id)
-                val ver = json.optString("version", "1.0")
-                Triple(id, name, ver)
+                val fabricEntry = zip.getEntry("fabric.mod.json")
+                if (fabricEntry != null) {
+                    val json = JSONObject(zip.getInputStream(fabricEntry).bufferedReader().readText())
+                    val id = json.optString("id", jarFile.nameWithoutExtension)
+                    val name = json.optString("name", id)
+                    val ver = json.optString("version", "1.0")
+                    return Triple(id, name, ver)
+                }
+
+                val quiltEntry = zip.getEntry("quilt.mod.json")
+                if (quiltEntry != null) {
+                    val qRoot = JSONObject(zip.getInputStream(quiltEntry).bufferedReader().readText())
+                    val ql = qRoot.optJSONObject("quilt_loader")
+                    val id = ql?.optString("id", jarFile.nameWithoutExtension) ?: jarFile.nameWithoutExtension
+                    val meta = ql?.optJSONObject("metadata")
+                    val name = meta?.optString("name", id) ?: id
+                    val ver = ql?.optString("version", "1.0") ?: "1.0"
+                    return Triple(id, name, ver)
+                }
+
+                val tomlEntry = zip.getEntry("META-INF/neoforge.mods.toml") ?: zip.getEntry("META-INF/mods.toml")
+                if (tomlEntry != null) {
+                    val text = zip.getInputStream(tomlEntry).bufferedReader().readText()
+                    val modId = Regex("""modId\s*=\s*"([^"]+)"""").find(text)?.groupValues?.getOrNull(1)
+                        ?: jarFile.nameWithoutExtension
+                    val displayName = Regex("""displayName\s*=\s*"([^"]+)"""").find(text)?.groupValues?.getOrNull(1)
+                        ?: modId
+                    val ver = Regex("""version\s*=\s*"([^"]+)"""").find(text)?.groupValues?.getOrNull(1)
+                        ?.takeIf { !it.startsWith("\${") } ?: "1.0"
+                    return Triple(modId, displayName, ver)
+                }
+                null
             }
         } catch (_: Exception) {
             null

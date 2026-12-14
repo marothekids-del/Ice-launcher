@@ -20,6 +20,7 @@ import com.example.features.accounts.MicrosoftAuthManager
 import com.example.features.accounts.MinecraftAccountSession
 import com.example.features.controls.ControlPreset
 import com.example.features.controls.TouchControlCodec
+import com.example.features.controls.TouchInputBridge
 import com.example.features.files.InstanceFileManager
 import com.example.features.packs.ContentPackManager
 import com.example.features.packs.LocalModFile
@@ -48,7 +49,9 @@ import com.example.icecore.PerformanceProfile
 import com.example.icecore.ProcessSessionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,6 +62,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -213,6 +217,12 @@ class IceLauncherViewModel(
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
+    val touchInputBridge = TouchInputBridge()
+    private val _showInGameControlsOverlay = MutableStateFlow(false)
+    val showInGameControlsOverlay: StateFlow<Boolean> = _showInGameControlsOverlay.asStateFlow()
+
+    private var downloadJob: Job? = null
+
     init {
         loadMojangVersions(includeSnapshots = true, includeHistorical = true)
         viewModelScope.launch {
@@ -222,7 +232,8 @@ class IceLauncherViewModel(
                 requestedBackend = GraphicsBackend.AUTO,
                 requestedProfile = GraphicsProfile.BALANCED,
                 minecraftVersion = "1.21.4",
-                hasSodiumOrIris = false
+                hasSodiumOrIris = false,
+                context = null
             )
             repository.ensureDefaults(rec.recommendedBackend.name, PerformanceProfile.BALANCED.name)
             _msAccounts.value = msAuth.loadSavedAccounts()
@@ -414,7 +425,7 @@ class IceLauncherViewModel(
     fun refreshHardware() {
         viewModelScope.launch(Dispatchers.Default) {
             _hardwareSnapshot.value = iceCore.hardwareDetector.captureSnapshot()
-            _javaRuntimes.value = iceCore.javaRuntimeManager.inspectRuntimes()
+            _javaRuntimes.value = iceCore.javaRuntimeManager.inspectRuntimes(runLiveExecCheck = true)
         }
     }
 
@@ -447,6 +458,25 @@ class IceLauncherViewModel(
         }
     }
 
+    fun cancelActiveDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        iceCore.versionClient.cancelActiveDownloads()
+        _downloadProgress.value = null
+        _bannerMessage.value = "Download cancelled"
+    }
+
+    suspend fun resolveSuggestedLoaderVersion(loader: ModLoader, mcVersion: String): Result<String> {
+        return when (loader) {
+            ModLoader.FABRIC -> iceCore.modrinthClient.fetchLatestFabricLoaderVersion(mcVersion)
+            ModLoader.QUILT -> iceCore.modrinthClient.fetchLatestQuiltLoaderVersion(mcVersion)
+            ModLoader.FORGE -> iceCore.modrinthClient.fetchForgeBuildForMc(mcVersion)
+            ModLoader.NEOFORGE -> iceCore.modrinthClient.fetchNeoForgeBuildForMc(mcVersion)
+            ModLoader.OPTIFINE -> Result.success(iceCore.modrinthClient.suggestedOptiFineVersion(mcVersion))
+            ModLoader.VANILLA -> Result.success("")
+        }
+    }
+
     fun createOrUpdateInstance(instance: GameInstance, autoDownloadIfMissing: Boolean = false) {
         viewModelScope.launch {
             repository.saveGameInstance(instance)
@@ -454,7 +484,14 @@ class IceLauncherViewModel(
                     repository.updatePreferences(activeInstanceId = newId)
                     val savedInstance = instance.copy(id = newId)
                     _bannerMessage.value = "Saved instance '${instance.name}'"
-                    if (autoDownloadIfMissing && !iceCore.versionClient.isVersionInstalledLocally(newId, instance.minecraftVersion)) {
+                    val loader = ModLoader.fromString(instance.modLoader)
+                    if (autoDownloadIfMissing && !iceCore.versionClient.isVersionInstalledLocally(
+                            newId,
+                            instance.minecraftVersion,
+                            loader,
+                            instance.loaderVersion
+                        )
+                    ) {
                         installOrRepairInstance(savedInstance)
                     }
                 }
@@ -465,8 +502,9 @@ class IceLauncherViewModel(
     }
 
     fun installOrRepairInstance(instance: GameInstance, knownEntry: MinecraftVersionEntry? = null) {
-        viewModelScope.launch {
-            _downloadProgress.value = DownloadProgress("Preparing", 0, 1, instance.minecraftVersion)
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
+            _downloadProgress.value = DownloadProgress("Preparing ${instance.minecraftVersion}", 0, 1, instance.minecraftVersion)
             val entry = knownEntry ?: run {
                 val cached = (_mojangVersions.value as? UiState.Success)?.data
                     ?.firstOrNull { it.id == instance.minecraftVersion }
@@ -476,13 +514,25 @@ class IceLauncherViewModel(
                     return@launch
                 }
             }
-            val result = iceCore.versionClient.installOrRepairVersion(instance.id, entry) { progress ->
-                _downloadProgress.value = progress
+            val loader = ModLoader.fromString(instance.modLoader)
+            val result = try {
+                iceCore.versionClient.installOrRepairVersion(
+                    instanceId = instance.id,
+                    entry = entry,
+                    modLoader = loader,
+                    loaderVersion = instance.loaderVersion,
+                    modrinthClient = iceCore.modrinthClient
+                ) { progress ->
+                    _downloadProgress.value = progress
+                }
+            } catch (ce: CancellationException) {
+                _downloadProgress.value = null
+                throw ce
             }
             _downloadProgress.value = null
             result.onSuccess {
                 repository.saveGameInstance(instance.copy(installed = true))
-                _bannerMessage.value = "Minecraft ${entry.id} downloaded and verified."
+                _bannerMessage.value = "Minecraft ${entry.id} (${loader.displayName}) downloaded and verified."
             }.onFailure {
                 _bannerMessage.value = "Download failed: ${it.localizedMessage}"
             }
@@ -512,8 +562,39 @@ class IceLauncherViewModel(
         }
     }
 
-    fun buildPlanFor(instance: GameInstance, profile: PerformanceProfile): LaunchPlan {
-        val acc = activeAccount.value
+    private suspend fun ensureFreshAccountForLaunch(): LauncherAccount? {
+        val acc = activeAccount.value ?: return null
+        if (acc.type != AccountType.MICROSOFT) return acc
+        val nearExpiry = acc.mcAccessToken.isBlank() || System.currentTimeMillis() >= acc.expiresAtMs - 60_000L
+        if (!nearExpiry || acc.msRefreshToken.isBlank()) return acc
+
+        return msAuth.refreshSession(acc.msRefreshToken).fold(
+            onSuccess = { session ->
+                val updatedList = _msAccounts.value.filterNot { it.uuid == session.uuid } + session
+                _msAccounts.value = updatedList
+                msAuth.saveAccounts(updatedList)
+                acc.copy(
+                    username = session.username,
+                    mcAccessToken = session.mcAccessToken,
+                    msRefreshToken = session.msRefreshToken,
+                    expiresAtMs = session.expiresAtMs,
+                    activeSkinUrl = session.activeSkinUrl,
+                    capes = session.capes
+                )
+            },
+            onFailure = { err ->
+                _bannerMessage.value = "Microsoft token refresh failed: ${err.localizedMessage}"
+                acc
+            }
+        )
+    }
+
+    fun buildPlanFor(
+        instance: GameInstance,
+        profile: PerformanceProfile,
+        accountOverride: LauncherAccount? = activeAccount.value
+    ): LaunchPlan {
+        val acc = accountOverride
         val hasSodium = _installedMods.value.any {
             it.enabled && ("sodium" in it.modId.lowercase() || "iris" in it.modId.lowercase())
         }
@@ -531,16 +612,24 @@ class IceLauncherViewModel(
             playerUsername = acc?.username ?: "Player",
             playerUuid = acc?.uuid ?: "00000000-0000-0000-0000-000000000000",
             hasSodiumOrIris = hasSodium,
-            resolutionScalePercent = instance.resolutionScalePercent.toInt()
+            resolutionScalePercent = instance.resolutionScalePercent.toInt(),
+            loaderVersion = instance.loaderVersion,
+            mcAccessToken = acc?.mcAccessToken?.ifBlank { "0" } ?: "0",
+            userType = if (acc?.type == AccountType.MICROSOFT) "msa" else "legacy"
         )
     }
 
     fun launchInstance(instance: GameInstance, profile: PerformanceProfile) {
-        val plan = buildPlanFor(instance, profile)
         viewModelScope.launch {
+            val freshAccount = ensureFreshAccountForLaunch()
+            val plan = buildPlanFor(instance, profile, freshAccount)
             repository.saveGameInstance(instance.copy(lastPlayedAt = System.currentTimeMillis()))
+            iceCore.launchInstance(plan, viewModelScope)
         }
-        iceCore.launchInstance(plan, viewModelScope)
+    }
+
+    fun restartActiveSession() {
+        iceCore.restartLastInstance(viewModelScope)
     }
 
     fun launchOrInstallAndLaunch(
@@ -549,15 +638,19 @@ class IceLauncherViewModel(
         knownEntry: MinecraftVersionEntry? = null,
         autoDownloadIfMissing: Boolean = true
     ) {
+        val loader = ModLoader.fromString(instance.modLoader)
         val locallyInstalled = iceCore.versionClient.isVersionInstalledLocally(
             instance.id,
-            instance.minecraftVersion
+            instance.minecraftVersion,
+            loader,
+            instance.loaderVersion
         )
         if (locallyInstalled || !autoDownloadIfMissing) {
             launchInstance(instance, profile)
             return
         }
-        viewModelScope.launch {
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
             _downloadProgress.value = DownloadProgress("Preparing ${instance.minecraftVersion}", 0, 1, instance.minecraftVersion)
             val entry = knownEntry ?: run {
                 val cached = (_mojangVersions.value as? UiState.Success)?.data
@@ -568,8 +661,19 @@ class IceLauncherViewModel(
                     return@launch
                 }
             }
-            val result = iceCore.versionClient.installOrRepairVersion(instance.id, entry) { progress ->
-                _downloadProgress.value = progress
+            val result = try {
+                iceCore.versionClient.installOrRepairVersion(
+                    instanceId = instance.id,
+                    entry = entry,
+                    modLoader = loader,
+                    loaderVersion = instance.loaderVersion,
+                    modrinthClient = iceCore.modrinthClient
+                ) { progress ->
+                    _downloadProgress.value = progress
+                }
+            } catch (ce: CancellationException) {
+                _downloadProgress.value = null
+                throw ce
             }
             _downloadProgress.value = null
             result.onSuccess {
@@ -600,8 +704,8 @@ class IceLauncherViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             iceCore.javaRuntimeManager.importRuntimeZip(majorVersion, uri)
                 .onSuccess {
-                    _javaRuntimes.value = iceCore.javaRuntimeManager.inspectRuntimes()
-                    _bannerMessage.value = "OpenJDK $majorVersion imported (${if (it.integrityVerified) "Verified" else "Check contents"})"
+                    _javaRuntimes.value = iceCore.javaRuntimeManager.inspectRuntimes(runLiveExecCheck = true)
+                    _bannerMessage.value = "OpenJDK $majorVersion imported: ${it.sourceNote}"
                 }
                 .onFailure {
                     _bannerMessage.value = "Runtime import failed: ${it.localizedMessage}"
@@ -612,7 +716,7 @@ class IceLauncherViewModel(
     fun removeJavaRuntime(majorVersion: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             iceCore.javaRuntimeManager.removeRuntime(majorVersion)
-            _javaRuntimes.value = iceCore.javaRuntimeManager.inspectRuntimes()
+            _javaRuntimes.value = iceCore.javaRuntimeManager.inspectRuntimes(runLiveExecCheck = true)
             _bannerMessage.value = "Removed OpenJDK $majorVersion"
         }
     }
@@ -656,23 +760,94 @@ class IceLauncherViewModel(
                 ModrinthProjectType.MODPACK -> "downloads"
             }
             val dest = File(dir, "$subFolder/${version.primaryFileName}")
-            iceCore.modrinthClient.downloadFile(version.primaryDownloadUrl, dest)
-                .onSuccess {
-                    refreshInstanceContents(instance)
-                    _bannerMessage.value = "Installed ${version.primaryFileName}"
+            val loader = ModLoader.fromString(instance.modLoader)
+            val res = iceCore.modrinthClient.downloadFile(version.primaryDownloadUrl, dest)
+            if (res.isFailure) {
+                _bannerMessage.value = "Download failed: ${res.exceptionOrNull()?.localizedMessage}"
+                return@launch
+            }
+
+            // Recursively install required dependencies (e.g., Fabric API, Cloth Config, Architectury)
+            var installedDeps = 0
+            if (projectType == ModrinthProjectType.MOD && version.dependencies.isNotEmpty()) {
+                val visitedProjects = mutableSetOf<String>()
+                version.projectId.takeIf { it.isNotBlank() }?.let { visitedProjects.add(it) }
+                val queue = ArrayDeque(
+                    version.dependencies.filter { it.dependencyType.equals("required", ignoreCase = true) }
+                )
+                while (queue.isNotEmpty() && installedDeps < 12) {
+                    val dep = queue.removeFirst()
+                    val projKey = dep.projectId ?: continue
+                    if (!visitedProjects.add(projKey)) continue
+
+                    val depVer = when {
+                        !dep.versionId.isNullOrBlank() -> iceCore.modrinthClient.getVersionById(dep.versionId).getOrNull()
+                        else -> iceCore.modrinthClient.getProjectVersions(projKey, instance.minecraftVersion, loader)
+                            .getOrNull()?.firstOrNull()
+                    } ?: continue
+
+                    val depDest = File(dir, "mods/${depVer.primaryFileName}")
+                    if (!depDest.exists()) {
+                        val depDl = iceCore.modrinthClient.downloadFile(depVer.primaryDownloadUrl, depDest)
+                        if (depDl.isSuccess) installedDeps++
+                    }
+                    depVer.dependencies
+                        .filter { it.dependencyType.equals("required", ignoreCase = true) }
+                        .forEach { queue.addLast(it) }
                 }
-                .onFailure {
-                    _bannerMessage.value = "Download failed: ${it.localizedMessage}"
-                }
+            }
+
+            refreshInstanceContents(instance)
+            _bannerMessage.value = if (installedDeps > 0) {
+                "Installed ${version.primaryFileName} (+$installedDeps required dependencies)"
+            } else {
+                "Installed ${version.primaryFileName}"
+            }
         }
     }
 
     fun importMrpackUri(uri: Uri) {
-        viewModelScope.launch {
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
             val tempDir = File(iceCore.versionClient.getInstanceDir("mrpack_staging").absolutePath)
+            if (tempDir.exists()) tempDir.deleteRecursively()
             packManager.inspectAndExtractMrpack(uri, tempDir)
                 .onSuccess { summary ->
                     val loader = ModLoader.fromString(summary.modLoader)
+                    val totalFiles = summary.downloadFiles.size.coerceAtLeast(1)
+                    var downloaded = 0
+                    val downloadFailure = withContext(Dispatchers.IO) {
+                        for (fileSpec in summary.downloadFiles) {
+                            coroutineContext.ensureActive()
+                            val outFile = File(tempDir, fileSpec.relativePath).canonicalFile
+                            if (!outFile.path.startsWith(tempDir.canonicalPath + File.separator)) {
+                                return@withContext IllegalStateException("Blocked unsafe path in modpack: ${fileSpec.relativePath}")
+                            }
+                            _downloadProgress.value = DownloadProgress(
+                                stage = "Downloading Modpack (${downloaded + 1}/$totalFiles)",
+                                completedItems = downloaded,
+                                totalItems = totalFiles,
+                                currentFile = outFile.name,
+                                bytesDownloaded = downloaded.toLong(),
+                                totalBytes = totalFiles.toLong()
+                            )
+                            val dl = iceCore.modrinthClient.downloadFile(fileSpec.downloadUrl, outFile)
+                            if (dl.isFailure) return@withContext dl.exceptionOrNull()
+                            if (!fileSpec.sha1.isNullOrBlank() && !iceCore.versionClient.verifySha1(outFile, fileSpec.sha1)) {
+                                outFile.delete()
+                                return@withContext IllegalStateException("SHA-1 verification failed for ${outFile.name}")
+                            }
+                            downloaded++
+                        }
+                        null
+                    }
+                    _downloadProgress.value = null
+                    if (downloadFailure != null) {
+                        tempDir.deleteRecursively()
+                        _bannerMessage.value = "MRPACK mod download failed: ${downloadFailure.localizedMessage}"
+                        return@onSuccess
+                    }
+
                     val newInst = GameInstance(
                         name = summary.name.take(64),
                         minecraftVersion = summary.minecraftVersion,
@@ -688,10 +863,11 @@ class IceLauncherViewModel(
                         tempDir.copyRecursively(iceCore.versionClient.getInstanceDir(newId), overwrite = true)
                         tempDir.deleteRecursively()
                         repository.updatePreferences(activeInstanceId = newId)
-                        _bannerMessage.value = "Imported modpack '${summary.name}'"
+                        _bannerMessage.value = "Imported '${summary.name}' ($downloaded mod files verified)"
                     }
                 }
                 .onFailure {
+                    _downloadProgress.value = null
                     _bannerMessage.value = "MRPACK import failed: ${it.localizedMessage}"
                 }
         }
@@ -705,6 +881,17 @@ class IceLauncherViewModel(
     }
 
     // --- Touch Controls & Servers ---
+
+    fun setInGameControlsOverlayVisible(visible: Boolean) {
+        _showInGameControlsOverlay.value = visible
+    }
+
+    fun assignControlLayoutToInstance(instance: GameInstance, layout: ControlLayout) {
+        updateInstanceSettings(
+            instance.copy(controlLayoutId = layout.id),
+            "Assigned '${layout.name}' to ${instance.name}"
+        )
+    }
 
     fun saveControlLayout(layout: ControlLayout) {
         viewModelScope.launch {

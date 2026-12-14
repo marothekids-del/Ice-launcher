@@ -194,6 +194,141 @@ object TouchControlCodec {
         HardwareKeyBinding(ControlActionType.DROP_ITEM, KeyEvent.KEYCODE_Q, "Q"),
         HardwareKeyBinding(ControlActionType.CHAT, KeyEvent.KEYCODE_T, "T"),
         HardwareKeyBinding(ControlActionType.PERSPECTIVE, KeyEvent.KEYCODE_F5, "F5"),
-        HardwareKeyBinding(ControlActionType.PAUSE, KeyEvent.KEYCODE_ESCAPE, "ESC")
+        HardwareKeyBinding(ControlActionType.PAUSE, KeyEvent.KEYCODE_ESCAPE, "ESC"),
+        HardwareKeyBinding(ControlActionType.HOTBAR_NEXT, KeyEvent.KEYCODE_TAB, "TAB")
     )
+}
+
+data class TouchDispatchedEvent(
+    val label: String,
+    val androidKeyCode: Int?,
+    val isDown: Boolean,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+/**
+ * Translates touch HUD button presses, virtual joystick vectors, and camera drags into
+ * real Android KeyEvents (for an attached game/surface View) and structured event telemetry.
+ */
+class TouchInputBridge(
+    initialBindings: List<HardwareKeyBinding> = TouchControlCodec.defaultHardwareBindings(),
+    var deadZone: Float = 0.14f,
+    var lookSensitivity: Float = 1.4f
+) {
+    private var bindingsMap: Map<ControlActionType, Int> =
+        initialBindings.associate { it.action to it.androidKeyCode }
+
+    private val activeKeys = mutableSetOf<Int>()
+    private val activeMovementDirs = mutableSetOf<ControlActionType>()
+    private var targetView: android.view.View? = null
+
+    private val _recentEvents = mutableListOf<TouchDispatchedEvent>()
+    val recentEvents: List<TouchDispatchedEvent> get() = _recentEvents.toList()
+
+    fun attachView(view: android.view.View?) {
+        targetView = view
+    }
+
+    fun updateBindings(bindings: List<HardwareKeyBinding>) {
+        bindingsMap = bindings.associate { it.action to it.androidKeyCode }
+    }
+
+    fun keyCodeFor(action: ControlActionType): Int? = when (action) {
+        ControlActionType.FORWARD -> bindingsMap[action] ?: KeyEvent.KEYCODE_W
+        ControlActionType.BACKWARD -> bindingsMap[action] ?: KeyEvent.KEYCODE_S
+        ControlActionType.LEFT -> bindingsMap[action] ?: KeyEvent.KEYCODE_A
+        ControlActionType.RIGHT -> bindingsMap[action] ?: KeyEvent.KEYCODE_D
+        ControlActionType.JUMP -> bindingsMap[action] ?: KeyEvent.KEYCODE_SPACE
+        ControlActionType.SNEAK -> bindingsMap[action] ?: KeyEvent.KEYCODE_SHIFT_LEFT
+        ControlActionType.SPRINT -> bindingsMap[action] ?: KeyEvent.KEYCODE_CTRL_LEFT
+        ControlActionType.INVENTORY -> bindingsMap[action] ?: KeyEvent.KEYCODE_E
+        ControlActionType.DROP_ITEM -> bindingsMap[action] ?: KeyEvent.KEYCODE_Q
+        ControlActionType.CHAT -> bindingsMap[action] ?: KeyEvent.KEYCODE_T
+        ControlActionType.PERSPECTIVE -> bindingsMap[action] ?: KeyEvent.KEYCODE_F5
+        ControlActionType.PAUSE -> bindingsMap[action] ?: KeyEvent.KEYCODE_ESCAPE
+        ControlActionType.HOTBAR_NEXT -> bindingsMap[action] ?: KeyEvent.KEYCODE_TAB
+        ControlActionType.ATTACK, ControlActionType.USE_ITEM, ControlActionType.JOYSTICK, ControlActionType.CAMERA_PAD -> null
+    }
+
+    fun dispatchAction(action: ControlActionType, isDown: Boolean): TouchDispatchedEvent {
+        val code = keyCodeFor(action)
+        if (code != null) {
+            if (isDown) {
+                if (activeKeys.add(code)) {
+                    dispatchAndroidKeyEvent(code, KeyEvent.ACTION_DOWN)
+                }
+            } else {
+                if (activeKeys.remove(code)) {
+                    dispatchAndroidKeyEvent(code, KeyEvent.ACTION_UP)
+                }
+            }
+        }
+        val ev = TouchDispatchedEvent(
+            label = "${action.defaultKeyLabel} ${if (isDown) "DOWN" else "UP"}",
+            androidKeyCode = code,
+            isDown = isDown
+        )
+        recordEvent(ev)
+        return ev
+    }
+
+    /**
+     * Converts normalized joystick offsets (-1f..1f) into W/A/S/D key press & release transitions.
+     */
+    fun updateJoystickVector(nx: Float, ny: Float): List<TouchDispatchedEvent> {
+        val desired = mutableSetOf<ControlActionType>()
+        if (ny < -deadZone) desired.add(ControlActionType.FORWARD)
+        if (ny > deadZone) desired.add(ControlActionType.BACKWARD)
+        if (nx < -deadZone) desired.add(ControlActionType.LEFT)
+        if (nx > deadZone) desired.add(ControlActionType.RIGHT)
+
+        val emitted = mutableListOf<TouchDispatchedEvent>()
+        val toRelease = activeMovementDirs - desired
+        val toPress = desired - activeMovementDirs
+
+        toRelease.forEach { dir ->
+            activeMovementDirs.remove(dir)
+            emitted.add(dispatchAction(dir, isDown = false))
+        }
+        toPress.forEach { dir ->
+            activeMovementDirs.add(dir)
+            emitted.add(dispatchAction(dir, isDown = true))
+        }
+        return emitted
+    }
+
+    fun onCameraDrag(dx: Float, dy: Float): Pair<Float, Float> {
+        val scaledDx = dx * lookSensitivity
+        val scaledDy = dy * lookSensitivity
+        if (kotlin.math.abs(scaledDx) >= 2f || kotlin.math.abs(scaledDy) >= 2f) {
+            recordEvent(
+                TouchDispatchedEvent(
+                    label = "LOOK (${scaledDx.toInt()}, ${scaledDy.toInt()})",
+                    androidKeyCode = null,
+                    isDown = true
+                )
+            )
+        }
+        return scaledDx to scaledDy
+    }
+
+    fun releaseAll() {
+        val keysCopy = activeKeys.toList()
+        activeKeys.clear()
+        activeMovementDirs.clear()
+        keysCopy.forEach { code -> dispatchAndroidKeyEvent(code, KeyEvent.ACTION_UP) }
+    }
+
+    private fun dispatchAndroidKeyEvent(keyCode: Int, action: Int) {
+        val v = targetView ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        runCatching {
+            v.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, 0))
+        }
+    }
+
+    private fun recordEvent(event: TouchDispatchedEvent) {
+        if (_recentEvents.size >= 24) _recentEvents.removeAt(0)
+        _recentEvents.add(event)
+    }
 }

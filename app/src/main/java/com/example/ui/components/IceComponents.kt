@@ -17,13 +17,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
@@ -35,13 +43,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +66,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.features.controls.ControlActionType
+import com.example.features.controls.TouchButtonConfig
+import com.example.features.controls.TouchInputBridge
 import com.example.icecore.CrashDiagnosis
 import com.example.icecore.ModLoader
 import com.example.icecore.ProcessSessionState
+import kotlin.math.roundToInt
 import com.example.ui.theme.IceAmber
 import com.example.ui.theme.IceAmberContainer
 import com.example.ui.theme.IceCrimson
@@ -495,138 +512,260 @@ fun IceSubScreenTopBar(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProcessSessionConsoleSheet(
     sessionState: ProcessSessionState,
     onTerminate: () -> Unit,
     onDismiss: () -> Unit,
     onOpenDiagnostics: (String) -> Unit,
+    onRestart: (() -> Unit)? = null,
     onImportJavaRuntime: ((Int) -> Unit)? = null,
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    showControlsOverlay: Boolean = false,
+    onToggleControlsOverlay: (() -> Unit)? = null,
+    controlsOverlayButtons: List<TouchButtonConfig> = emptyList(),
+    touchInputBridge: TouchInputBridge? = null
 ) {
     if (sessionState is ProcessSessionState.Idle) return
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = {
             if (sessionState !is ProcessSessionState.Running) onDismiss()
         },
-        containerColor = IceSurface,
-        contentColor = IceTextPrimary
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = sessionState !is ProcessSessionState.Running,
+            dismissOnClickOutside = sessionState !is ProcessSessionState.Running
+        )
     ) {
-        Column(
+        Surface(
+            color = IceSurface,
+            contentColor = IceTextPrimary,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, IceOutline),
+            shadowElevation = 12.dp,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 620.dp)
+                .heightIn(max = 540.dp)
+                .padding(vertical = 12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Terminal, contentDescription = null, tint = IceCyan)
-                    Text("ICE Core Runtime Console", style = MaterialTheme.typography.titleMedium)
-                }
-                if (sessionState !is ProcessSessionState.Running) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close console")
-                    }
-                }
-            }
-
-            when (sessionState) {
-                is ProcessSessionState.Preparing -> {
-                    Text(sessionState.step, style = MaterialTheme.typography.bodyMedium, color = IceCyan)
-                    LinearProgressIndicator(
-                        progress = { sessionState.progress },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = IceCyan,
-                        trackColor = IceOutline
-                    )
-                }
-                is ProcessSessionState.Running -> {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(IceMint)
-                            )
-                            Text(
-                                text = "${sessionState.instanceName} • ${sessionState.backend.displayName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = IceMint
-                            )
+                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = IceCyan)
+                        Text("ICE Core Runtime Console", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (sessionState is ProcessSessionState.Running && onToggleControlsOverlay != null) {
+                            IconButton(onClick = onToggleControlsOverlay) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Gamepad,
+                                    contentDescription = "Toggle controls overlay",
+                                    tint = if (showControlsOverlay) IceMint else IceCyan
+                                )
+                            }
                         }
-                        Button(
-                            onClick = onTerminate,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = IceCrimsonContainer,
-                                contentColor = IceCrimson
-                            ),
-                            modifier = Modifier.testTag("terminate_process_button")
-                        ) {
-                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Stop")
+                        if (sessionState !is ProcessSessionState.Running) {
+                            IconButton(onClick = onDismiss) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Close console")
+                            }
                         }
                     }
-                    LogListBox(sessionState.logLines)
                 }
-                is ProcessSessionState.Exited -> {
-                    val isOk = sessionState.exitCode == 0
-                    IceStatusBadge(
-                        label = if (isOk) "Exited cleanly (0)" else "Process exited with code ${sessionState.exitCode}",
-                        color = if (isOk) IceMint else IceCrimson,
-                        containerColor = if (isOk) IceMintContainer else IceCrimsonContainer
-                    )
-                    sessionState.diagnosis?.let { diag ->
-                        CrashDiagnosisCard(diagnosis = diag)
+
+                when (sessionState) {
+                    is ProcessSessionState.Preparing -> {
+                        Text(sessionState.step, style = MaterialTheme.typography.bodyMedium, color = IceCyan)
+                        LinearProgressIndicator(
+                            progress = { sessionState.progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = IceCyan,
+                            trackColor = IceOutline
+                        )
                     }
-                    LogListBox(sessionState.logLines)
-                    if (!isOk) {
+                    is ProcessSessionState.Running -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(if (sessionState.activeProcessAlive) IceMint else IceAmber)
+                                )
+                                Text(
+                                    text = "${sessionState.instanceName} • ${sessionState.backend.displayName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (sessionState.activeProcessAlive) IceMint else IceAmber,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Button(
+                                onClick = onTerminate,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = IceCrimsonContainer,
+                                    contentColor = IceCrimson
+                                ),
+                                modifier = Modifier.testTag("terminate_process_button")
+                            ) {
+                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Stop")
+                            }
+                        }
+                        if (showControlsOverlay && controlsOverlayButtons.isNotEmpty() && touchInputBridge != null) {
+                            TouchOverlayPreviewBox(
+                                buttons = controlsOverlayButtons,
+                                bridge = touchInputBridge
+                            )
+                        }
+                        LogListBox(sessionState.logLines)
+                    }
+                    is ProcessSessionState.Exited -> {
+                        val isOk = sessionState.exitCode == 0
+                        IceStatusBadge(
+                            label = if (isOk) "Process exited cleanly (0)" else "Process exited with code ${sessionState.exitCode}",
+                            color = if (isOk) IceMint else IceCrimson,
+                            containerColor = if (isOk) IceMintContainer else IceCrimsonContainer
+                        )
+                        sessionState.diagnosis?.let { diag ->
+                            CrashDiagnosisCard(diagnosis = diag)
+                        }
+                        LogListBox(sessionState.logLines)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Button(
-                                onClick = { onOpenDiagnostics(sessionState.logLines.joinToString("\n")) },
-                                colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceOnAccent),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("console_diagnose_button")
-                            ) {
-                                Text("Analyze Crash Logs")
-                            }
-                            if (onOpenSettings != null) {
+                            if (onRestart != null) {
                                 IceSecondaryButton(
-                                    text = "Settings",
-                                    onClick = {
-                                        onDismiss()
-                                        onOpenSettings()
-                                    },
-                                    modifier = Modifier.weight(0.65f)
+                                    text = "Restart",
+                                    icon = Icons.Rounded.Refresh,
+                                    onClick = onRestart,
+                                    modifier = Modifier.weight(0.75f).testTag("console_restart_button")
                                 )
+                            }
+                            if (!isOk) {
+                                Button(
+                                    onClick = { onOpenDiagnostics(sessionState.logLines.joinToString("\n")) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceOnAccent),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("console_diagnose_button")
+                                ) {
+                                    Text("Diagnose")
+                                }
+                                if (onOpenSettings != null) {
+                                    IceSecondaryButton(
+                                        text = "Settings",
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenSettings()
+                                        },
+                                        modifier = Modifier.weight(0.7f)
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = onDismiss,
+                                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = IceOnAccent),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("console_close_button")
+                                ) {
+                                    Text("Close")
+                                }
                             }
                         }
                     }
+                    ProcessSessionState.Idle -> Unit
                 }
-                ProcessSessionState.Idle -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun TouchOverlayPreviewBox(
+    buttons: List<TouchButtonConfig>,
+    bridge: TouchInputBridge
+) {
+    Surface(
+        color = IceVoid,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val wPx = with(density) { maxWidth.toPx() }
+            val hPx = with(density) { maxHeight.toPx() }
+            buttons.forEach { btn ->
+                val drawW = (btn.widthDp * 0.56f).coerceAtLeast(32f)
+                val drawH = (btn.heightDp * 0.56f).coerceAtLeast(28f)
+                val x = (btn.xFraction * wPx - with(density) { drawW.dp.toPx() } / 2f).roundToInt()
+                val y = (btn.yFraction * hPx - with(density) { drawH.dp.toPx() } / 2f).roundToInt()
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(x, y) }
+                        .size(drawW.dp, drawH.dp)
+                        .alpha(btn.opacity)
+                        .clip(if (btn.action == ControlActionType.JOYSTICK) CircleShape else RoundedCornerShape(8.dp))
+                        .background(IceSurfaceElevated)
+                        .border(
+                            1.dp,
+                            IceCyan.copy(alpha = 0.55f),
+                            if (btn.action == ControlActionType.JOYSTICK) CircleShape else RoundedCornerShape(8.dp)
+                        )
+                        .pointerInput(btn.id) {
+                            detectTapGestures(
+                                onPress = {
+                                    if (btn.action == ControlActionType.JOYSTICK) {
+                                        bridge.updateJoystickVector(0f, -0.8f)
+                                        tryAwaitRelease()
+                                        bridge.updateJoystickVector(0f, 0f)
+                                    } else {
+                                        bridge.dispatchAction(btn.action, isDown = true)
+                                        tryAwaitRelease()
+                                        bridge.dispatchAction(btn.action, isDown = false)
+                                    }
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = btn.label.take(5),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IceTextPrimary,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

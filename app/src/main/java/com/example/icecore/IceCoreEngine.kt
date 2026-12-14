@@ -1,29 +1,44 @@
 package com.example.icecore
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.jar.JarFile
+import java.util.concurrent.TimeUnit
 
 /**
- * ICE Core v1.0.0 — Independent Execution Engine Facade.
- * Orchestrates hardware probing, graphics backend routing, memory budgeting,
- * zero-setup built-in runtime verification, optional custom JVM execution, and crash diagnosis.
+ * ICE Core — Real Minecraft Java Execution Engine.
+ *
+ * Responsibilities:
+ * - Resolves merged Mojang + ModLoader metadata (`inheritsFrom`, `mainClass`, full `-cp`, natives, assets).
+ * - Substitutes all `${...}` JVM and Game argument variables with real paths & auth profile values.
+ * - Verifies OpenJDK binary, ABI compatibility, live `java -version` exec capability, game artifacts,
+ *   and native graphics `.so` availability before launching.
+ * - Executes a real JVM child process via `ProcessBuilder`, streams live stdout/stderr, tracks exit
+ *   codes cleanly, and supports Stop / Restart. Never emits synthetic Running state on blockers.
  */
 class IceCoreEngine(private val context: Context) {
 
     companion object {
         const val ENGINE_NAME = "ICE Core"
         const val ENGINE_VERSION = "1.0.0-native"
-        private const val MAX_LOG_LINES = 400
+        private const val MAX_LOG_LINES = 500
+        private val TOKEN_REGEX = Regex("""\$\{([^}]+)\}""")
+
+        fun substituteLaunchTokens(tokens: List<String>, vars: Map<String, String>): List<String> {
+            return tokens.map { token ->
+                TOKEN_REGEX.replace(token) { match ->
+                    val key = match.groupValues[1]
+                    vars[key] ?: match.value
+                }
+            }
+        }
     }
 
     val hardwareDetector = DeviceCapabilityDetector(context)
@@ -39,7 +54,8 @@ class IceCoreEngine(private val context: Context) {
 
     @Volatile
     private var activeProcess: Process? = null
-    private val builtInSessionActive = AtomicBoolean(false)
+    @Volatile
+    private var lastLaunchPlan: LaunchPlan? = null
     private var monitorJob: Job? = null
 
     fun buildLaunchPlan(
@@ -56,7 +72,10 @@ class IceCoreEngine(private val context: Context) {
         playerUsername: String,
         playerUuid: String,
         hasSodiumOrIris: Boolean,
-        resolutionScalePercent: Int = 100
+        resolutionScalePercent: Int = 100,
+        loaderVersion: String = "",
+        mcAccessToken: String = "0",
+        userType: String = "legacy"
     ): LaunchPlan {
         val hardware = hardwareDetector.captureSnapshot()
         val gfxRec = graphicsEngine.evaluate(
@@ -64,7 +83,8 @@ class IceCoreEngine(private val context: Context) {
             requestedBackend = requestedBackend,
             requestedProfile = requestedGraphicsProfile,
             minecraftVersion = minecraftVersion,
-            hasSodiumOrIris = hasSodiumOrIris
+            hasSodiumOrIris = hasSodiumOrIris,
+            context = context
         )
         val memPlan = memoryAdvisor.calculatePlan(
             hardware = hardware,
@@ -73,51 +93,178 @@ class IceCoreEngine(private val context: Context) {
         )
 
         val requiredJava = javaRuntimeManager.requiredJavaMajorForMinecraft(minecraftVersion)
-        val javaBin = javaRuntimeManager.resolveJavaBinary(requestedJavaVersion)
+        val runtimeDir = File(context.filesDir, "ice_runtimes/jre-$requestedJavaVersion-${hardware.primaryAbi}")
+        val runtimeCheck = javaRuntimeManager.verifyRuntimeDirectory(
+            dir = runtimeDir,
+            expectedMajor = requestedJavaVersion,
+            expectedAbi = hardware.primaryAbi,
+            runLiveExecCheck = false
+        )
+
         val gameDir = versionClient.getInstanceDir(instanceId)
-        val versionInstalled = versionClient.isVersionInstalledLocally(instanceId, minecraftVersion)
+        val launchMeta = versionClient.resolveLaunchMetadata(
+            instanceId = instanceId,
+            mcVersion = minecraftVersion,
+            modLoader = modLoader,
+            loaderVersion = loaderVersion
+        )
 
         val blockers = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
-        if (!versionInstalled) {
-            warnings.add("Minecraft $minecraftVersion client files will be downloaded before launch.")
+        if (!runtimeCheck.installed) {
+            blockers.add("OpenJDK $requestedJavaVersion (${hardware.primaryAbi}) is not installed in ICE Runtimes. Import a compatible archive in Settings > Java Runtimes.")
+        } else if (!runtimeCheck.integrityVerified) {
+            blockers.add(runtimeCheck.detail)
         }
+
         if (requestedJavaVersion < requiredJava) {
-            warnings.add("Minecraft $minecraftVersion recommends Java $requiredJava compatibility (currently Java $requestedJavaVersion).")
+            warnings.add("Minecraft $minecraftVersion requires Java $requiredJava compatibility (currently selected: Java $requestedJavaVersion).")
+        }
+
+        if (launchMeta == null || !launchMeta.clientJarFile.exists() || launchMeta.clientJarFile.length() <= 1024L) {
+            blockers.add("Minecraft $minecraftVersion client files are missing locally. Tap Install / Play to download official Mojang files.")
+        } else {
+            if (launchMeta.missingClasspathJars.isNotEmpty()) {
+                blockers.add("${launchMeta.missingClasspathJars.size} required library/client JARs missing (first: ${launchMeta.missingClasspathJars.first().name}).")
+            }
+            if (!launchMeta.assetIndexFile.exists() || launchMeta.missingAssetObjects > 0) {
+                blockers.add("Missing asset index or ${launchMeta.missingAssetObjects} asset object(s) in assets/objects. Run Repair/Install.")
+            }
+            launchMeta.loaderStatusNote?.let { warnings.add(it) }
+        }
+
+        if (!gfxRec.isNativeLibAvailable && gfxRec.requiredLibraryNames.isNotEmpty()) {
+            blockers.add("Native graphics translation library (${gfxRec.requiredLibraryNames.joinToString(" or ")}) is not bundled for ${gfxRec.recommendedBackend.displayName}.")
         }
         gfxRec.compatibilityWarning?.let { warnings.add(it) }
         memPlan.warningMessage?.let { warnings.add(it) }
 
+        val nativesPath = launchMeta?.nativesDir?.absolutePath
+            ?: File(gameDir, "versions/$minecraftVersion/natives").absolutePath
+        val assetsRootPath = launchMeta?.assetsRootDir?.absolutePath
+            ?: versionClient.sharedAssetsDir.absolutePath
+        val assetIndexId = launchMeta?.assetIndexId?.ifBlank { minecraftVersion } ?: minecraftVersion
+        val mainClass = launchMeta?.mainClass?.ifBlank { "net.minecraft.client.main.Main" }
+            ?: "net.minecraft.client.main.Main"
+        val classpathFiles = launchMeta?.classpathJars
+            ?: listOf(File(gameDir, "versions/$minecraftVersion/$minecraftVersion.jar"))
+        val classpathString = classpathFiles.joinToString(File.pathSeparator) { it.absolutePath }
+
+        val cleanUser = playerUsername.ifBlank { "Player" }
+        val cleanUuid = playerUuid.ifBlank { "00000000-0000-0000-0000-000000000000" }
+        val cleanToken = mcAccessToken.ifBlank { "0" }
+
+        val tokenVars = mapOf(
+            "auth_player_name" to cleanUser,
+            "version_name" to (launchMeta?.profileId ?: minecraftVersion),
+            "game_directory" to gameDir.absolutePath,
+            "assets_root" to assetsRootPath,
+            "assets_index_name" to assetIndexId,
+            "auth_uuid" to cleanUuid,
+            "auth_access_token" to cleanToken,
+            "user_type" to userType.ifBlank { "legacy" },
+            "version_type" to "ICE-Launcher",
+            "clientid" to "ICE-Client",
+            "auth_xuid" to "0",
+            "natives_directory" to nativesPath,
+            "launcher_name" to "ICE-Launcher",
+            "launcher_version" to ENGINE_VERSION,
+            "classpath" to classpathString,
+            "classpath_separator" to File.pathSeparator,
+            "library_directory" to versionClient.sharedLibrariesDir.absolutePath,
+            "resolution_width" to "1280",
+            "resolution_height" to "720"
+        )
+
+        val resolvedMetaJvmArgs = if (launchMeta != null && launchMeta.jvmArgTokens.isNotEmpty()) {
+            val cleaned = mutableListOf<String>()
+            var skipNextCpValue = false
+            for (tok in launchMeta.jvmArgTokens) {
+                if (skipNextCpValue) {
+                    skipNextCpValue = false
+                    continue
+                }
+                if (tok == "-cp" || tok == "-classpath") {
+                    skipNextCpValue = true
+                    continue
+                }
+                if (tok == "-XstartOnFirstThread" || tok.contains("\${classpath}")) continue
+                cleaned.add(tok)
+            }
+            substituteLaunchTokens(cleaned, tokenVars)
+        } else {
+            emptyList()
+        }
+
         val jvmFlags = buildList {
             add("-Xms${(allocatedRamMb / 2).coerceAtLeast(512)}M")
             add("-Xmx${allocatedRamMb}M")
-            addAll(customJvmArgs.split(" ").filter { it.isNotBlank() })
+            add("-Djava.library.path=$nativesPath")
             add("-Dminecraft.launcher.brand=ICE-Launcher")
             add("-Dminecraft.launcher.version=$ENGINE_VERSION")
             add("-Djava.io.tmpdir=${context.cacheDir.absolutePath}")
+            addAll(customJvmArgs.split(" ").filter { it.isNotBlank() })
+            resolvedMetaJvmArgs.forEach { flag ->
+                if (!flag.startsWith("-Djava.library.path=") && flag !in this) {
+                    add(flag)
+                }
+            }
+        }
+
+        val resolvedGameArgs = if (launchMeta != null && launchMeta.gameArgTokens.isNotEmpty()) {
+            substituteLaunchTokens(launchMeta.gameArgTokens, tokenVars)
+        } else {
+            listOf(
+                "--username", cleanUser,
+                "--version", minecraftVersion,
+                "--gameDir", gameDir.absolutePath,
+                "--assetsDir", assetsRootPath,
+                "--assetIndex", assetIndexId,
+                "--uuid", cleanUuid,
+                "--accessToken", cleanToken,
+                "--userType", userType.ifBlank { "legacy" },
+                "--versionType", "ICE-Launcher"
+            )
         }
 
         val clampedScale = resolutionScalePercent.coerceIn(50, 100)
+        val javaHomeDir = runtimeCheck.javaBinary?.parentFile?.parentFile
+        val ldPaths = buildList {
+            runtimeCheck.libJvmFile?.parentFile?.absolutePath?.let { add(it) }
+            javaHomeDir?.let { File(it, "lib").takeIf { f -> f.exists() }?.absolutePath }?.let { add(it) }
+            javaHomeDir?.let { File(it, "lib/jli").takeIf { f -> f.exists() }?.absolutePath }?.let { add(it) }
+            if (File(nativesPath).exists()) add(nativesPath)
+            gfxRec.envVars["ICE_RENDERER_LD_PATH"]?.takeIf { it.isNotBlank() }?.let { add(it) }
+            context.applicationInfo?.nativeLibraryDir?.let { add(it) }
+        }.distinct()
+
         val env = linkedMapOf<String, String>().apply {
             putAll(gfxRec.envVars)
             put("HOME", gameDir.absolutePath)
             put("TMPDIR", context.cacheDir.absolutePath)
-            put("ICE_PLAYER_NAME", playerUsername.ifBlank { "Player" })
-            put("ICE_PLAYER_UUID", playerUuid.ifBlank { "00000000-0000-0000-0000-000000000000" })
+            if (javaHomeDir != null) put("JAVA_HOME", javaHomeDir.absolutePath)
+            if (ldPaths.isNotEmpty()) put("LD_LIBRARY_PATH", ldPaths.joinToString(":"))
+            put("ICE_PLAYER_NAME", cleanUser)
+            put("ICE_PLAYER_UUID", cleanUuid)
             put("ICE_RENDER_SCALE", clampedScale.toString())
         }
 
+        val javaDisplay = runtimeCheck.javaBinary?.absolutePath ?: "<missing-openjdk-$requestedJavaVersion>"
         val cmdPreview = buildString {
-            append(javaBin?.absolutePath ?: "ice-builtin-runtime(java$requestedJavaVersion)")
+            append(javaDisplay)
             append(" ")
             append(jvmFlags.joinToString(" "))
-            append(" -cp <verified-libraries>:${File(gameDir, "versions/$minecraftVersion/$minecraftVersion.jar").name}")
-            append(" net.minecraft.client.main.Main")
-            append(" --username ").append(playerUsername.ifBlank { "Player" })
-            append(" --version ").append(minecraftVersion)
-            append(" --gameDir ").append(gameDir.absolutePath)
+            append(" -cp <").append(classpathFiles.size).append(" verified JARs>")
+            append(" ").append(mainClass)
+            append(" ").append(
+                resolvedGameArgs.map { arg ->
+                    if (cleanToken != "0" && arg == cleanToken) "<redacted-token>" else arg
+                }.joinToString(" ")
+            )
         }
+
+        val ready = blockers.isEmpty() && runtimeCheck.javaBinary != null
 
         return LaunchPlan(
             instanceId = instanceId,
@@ -132,21 +279,35 @@ class IceCoreEngine(private val context: Context) {
             gameDirPath = gameDir.absolutePath,
             commandLinePreview = cmdPreview,
             preflightBlockers = blockers,
-            warnings = warnings
+            warnings = warnings.distinct(),
+            mainClass = mainClass,
+            classpathJars = classpathFiles.map { it.absolutePath },
+            nativesDirPath = nativesPath,
+            assetsRootPath = assetsRootPath,
+            assetsIndexId = assetIndexId,
+            gameArgs = resolvedGameArgs,
+            resolvedVersionChain = launchMeta?.versionChain ?: listOf(minecraftVersion),
+            javaBinaryPath = runtimeCheck.javaBinary?.absolutePath,
+            isReadyToExecute = ready
         )
     }
 
+    fun restartLastInstance(scope: CoroutineScope) {
+        val plan = lastLaunchPlan ?: return
+        launchInstance(plan, scope)
+    }
+
     /**
-     * Launches the active instance using either a custom imported JVM binary (if supplied by user)
-     * or the zero-setup Built-in ICE Runtime (no external OpenJDK download required).
-     * Never fakes synthetic FPS or non-existent outputs.
+     * Executes a real OpenJDK child process via `ProcessBuilder`.
+     * Never fakes a Running state if OpenJDK, Mojang libraries/assets, or native graphics `.so`
+     * bridges are missing or fail live execution verification.
      */
     fun launchInstance(
         plan: LaunchPlan,
         scope: CoroutineScope
     ) {
-        monitorJob?.cancel()
-        builtInSessionActive.set(false)
+        lastLaunchPlan = plan
+        terminateActiveProcess()
         monitorJob = scope.launch(Dispatchers.IO) {
             val hardware = hardwareDetector.captureSnapshot()
             val logs = ArrayDeque<String>(MAX_LOG_LINES)
@@ -155,122 +316,123 @@ class IceCoreEngine(private val context: Context) {
                 logs.addLast(line)
             }
 
-            _sessionState.value = ProcessSessionState.Preparing("Validating ICE Core pre-flight", 0.25f)
+            fun failWithLogs(exitCode: Int = -1) {
+                val diag = crashEngine.diagnose(
+                    logs = logs.joinToString("\n"),
+                    minecraftVersion = plan.minecraftVersion,
+                    javaVersion = plan.javaVersion,
+                    backend = plan.effectiveBackend,
+                    allocatedRamMb = plan.allocatedRamMb,
+                    hardware = hardware
+                )
+                _sessionState.value = ProcessSessionState.Exited(
+                    instanceName = plan.instanceName,
+                    exitCode = exitCode,
+                    logLines = logs.toList(),
+                    diagnosis = diag
+                )
+            }
+
+            _sessionState.value = ProcessSessionState.Preparing("Running ICE Core pre-flight checks", 0.25f)
             appendLog("[ICE Core $ENGINE_VERSION] Instance: ${plan.instanceName} (MC ${plan.minecraftVersion}, ${plan.modLoader.displayName})")
+            appendLog("[ICE Core] Version chain: ${plan.resolvedVersionChain.joinToString(" -> ")} | Main: ${plan.mainClass}")
             appendLog("[ICE Core] GPU: ${hardware.gpuRenderer} | Backend: ${plan.effectiveBackend.displayName}")
-            appendLog("[ICE Core] Heap: ${plan.allocatedRamMb}MB | Render Scale: ${plan.environment["ICE_RENDER_SCALE"] ?: "100"}% | Free RAM: ${hardware.availableRamMb}MB")
+            appendLog("[ICE Core] Heap: ${plan.allocatedRamMb}MB | Scale: ${plan.environment["ICE_RENDER_SCALE"] ?: "100"}% | Free RAM: ${hardware.availableRamMb}MB")
 
-            val versionInstalled = versionClient.isVersionInstalledLocally(plan.instanceId, plan.minecraftVersion)
-            if (!versionInstalled) {
-                appendLog("[BLOCKER] Minecraft ${plan.minecraftVersion} client files are missing locally. Connect to the internet and tap Play to download official game files.")
-                val diag = crashEngine.diagnose(
-                    logs = logs.joinToString("\n"),
-                    minecraftVersion = plan.minecraftVersion,
-                    javaVersion = plan.javaVersion,
-                    backend = plan.effectiveBackend,
-                    allocatedRamMb = plan.allocatedRamMb,
-                    hardware = hardware
-                )
-                _sessionState.value = ProcessSessionState.Exited(
-                    instanceName = plan.instanceName,
-                    exitCode = -1,
-                    logLines = logs.toList(),
-                    diagnosis = diag
-                )
+            // Live OpenJDK execution probe (bin/java -version)
+            val runtimeDir = File(context.filesDir, "ice_runtimes/jre-${plan.javaVersion}-${hardware.primaryAbi}")
+            val liveRuntimeCheck = javaRuntimeManager.verifyRuntimeDirectory(
+                dir = runtimeDir,
+                expectedMajor = plan.javaVersion,
+                expectedAbi = hardware.primaryAbi,
+                runLiveExecCheck = true
+            )
+
+            val allBlockers = plan.preflightBlockers.toMutableList()
+            if (liveRuntimeCheck.installed && !liveRuntimeCheck.integrityVerified && liveRuntimeCheck.detail !in allBlockers) {
+                allBlockers.add(liveRuntimeCheck.detail)
+            }
+
+            if (allBlockers.isNotEmpty() || !plan.isReadyToExecute || liveRuntimeCheck.javaBinary == null) {
+                allBlockers.forEach { appendLog("[BLOCKER] $it") }
+                if (allBlockers.isEmpty()) {
+                    appendLog("[BLOCKER] Launch plan prerequisites incomplete (missing Java executable or game artifacts).")
+                }
+                failWithLogs(-1)
                 return@launch
             }
 
-            if (plan.preflightBlockers.isNotEmpty()) {
-                plan.preflightBlockers.forEach { appendLog("[BLOCKER] $it") }
-                val diag = crashEngine.diagnose(
-                    logs = logs.joinToString("\n"),
-                    minecraftVersion = plan.minecraftVersion,
-                    javaVersion = plan.javaVersion,
-                    backend = plan.effectiveBackend,
-                    allocatedRamMb = plan.allocatedRamMb,
-                    hardware = hardware
-                )
-                _sessionState.value = ProcessSessionState.Exited(
-                    instanceName = plan.instanceName,
-                    exitCode = -1,
-                    logLines = logs.toList(),
-                    diagnosis = diag
-                )
-                return@launch
-            }
-
-            val javaBin = javaRuntimeManager.resolveJavaBinary(plan.javaVersion)
+            val javaBin = liveRuntimeCheck.javaBinary
             val gameDir = File(plan.gameDirPath)
-            val clientJar = File(gameDir, "versions/${plan.minecraftVersion}/${plan.minecraftVersion}.jar")
 
-            if (javaBin != null) {
-                _sessionState.value = ProcessSessionState.Preparing("Starting custom Java ${plan.javaVersion} runtime", 0.7f)
-                try {
-                    val cmd = mutableListOf(javaBin.absolutePath).apply {
-                        addAll(plan.jvmArgs)
-                        add("-jar")
-                        add(clientJar.absolutePath)
-                        add("--username")
-                        add(plan.environment["ICE_PLAYER_NAME"] ?: "Player")
-                        add("--version")
-                        add(plan.minecraftVersion)
-                        add("--gameDir")
-                        add(gameDir.absolutePath)
+            _sessionState.value = ProcessSessionState.Preparing(
+                "Starting OpenJDK ${plan.javaVersion} (${plan.classpathJars.size} JARs)",
+                0.75f
+            )
+            appendLog("[ICE Core] Runtime verified: ${liveRuntimeCheck.detail}")
+            appendLog("[ICE Core] Spawning JVM process...")
+
+            try {
+                val cmd = mutableListOf(javaBin.absolutePath).apply {
+                    addAll(plan.jvmArgs)
+                    add("-cp")
+                    add(plan.classpathJars.joinToString(File.pathSeparator))
+                    add(plan.mainClass)
+                    addAll(plan.gameArgs)
+                }
+
+                val pb = ProcessBuilder(cmd)
+                    .directory(gameDir)
+                    .redirectErrorStream(true)
+                pb.environment().putAll(plan.environment)
+
+                val process = pb.start()
+                activeProcess = process
+                val startedAt = System.currentTimeMillis()
+
+                // Verify process stayed alive before declaring Running
+                if (!process.isAlive) {
+                    val immediateOutput = process.inputStream.bufferedReader().readText().trim()
+                    if (immediateOutput.isNotBlank()) {
+                        immediateOutput.lines().forEach { appendLog(it) }
                     }
+                    val code = process.waitFor()
+                    activeProcess = null
+                    appendLog("[ERROR] JVM exited immediately after startup (code $code)")
+                    failWithLogs(code)
+                    return@launch
+                }
 
-                    val pb = ProcessBuilder(cmd)
-                        .directory(gameDir)
-                        .redirectErrorStream(true)
-                    pb.environment().putAll(plan.environment)
+                _sessionState.value = ProcessSessionState.Running(
+                    instanceName = plan.instanceName,
+                    minecraftVersion = plan.minecraftVersion,
+                    backend = plan.effectiveBackend,
+                    startedAtMs = startedAt,
+                    logLines = logs.toList(),
+                    activeProcessAlive = true
+                )
 
-                    val process = pb.start()
-                    activeProcess = process
-                    val startedAt = System.currentTimeMillis()
-                    _sessionState.value = ProcessSessionState.Running(
-                        instanceName = plan.instanceName,
-                        minecraftVersion = plan.minecraftVersion,
-                        backend = plan.effectiveBackend,
-                        startedAtMs = startedAt,
-                        logLines = logs.toList()
-                    )
-
-                    process.inputStream.bufferedReader().useLines { lines ->
-                        lines.forEach { line ->
-                            appendLog(line)
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        appendLog(line)
+                        if (activeProcess === process) {
                             _sessionState.value = ProcessSessionState.Running(
                                 instanceName = plan.instanceName,
                                 minecraftVersion = plan.minecraftVersion,
                                 backend = plan.effectiveBackend,
                                 startedAtMs = startedAt,
-                                logLines = logs.toList()
+                                logLines = logs.toList(),
+                                activeProcessAlive = process.isAlive
                             )
                         }
                     }
+                }
 
-                    val exitCode = process.waitFor()
-                    activeProcess = null
-                    appendLog("[ICE Core] Process exited with code $exitCode")
-                    val diag = if (exitCode != 0) {
-                        crashEngine.diagnose(
-                            logs = logs.joinToString("\n"),
-                            minecraftVersion = plan.minecraftVersion,
-                            javaVersion = plan.javaVersion,
-                            backend = plan.effectiveBackend,
-                            allocatedRamMb = plan.allocatedRamMb,
-                            hardware = hardware
-                        )
-                    } else null
-
-                    _sessionState.value = ProcessSessionState.Exited(
-                        instanceName = plan.instanceName,
-                        exitCode = exitCode,
-                        logLines = logs.toList(),
-                        diagnosis = diag
-                    )
-                } catch (e: Exception) {
-                    activeProcess = null
-                    appendLog("[EXCEPTION] ${e.javaClass.simpleName}: ${e.localizedMessage}")
-                    val diag = crashEngine.diagnose(
+                val exitCode = process.waitFor()
+                activeProcess = null
+                appendLog("[ICE Core] Process exited with code $exitCode")
+                val diag = if (exitCode != 0) {
+                    crashEngine.diagnose(
                         logs = logs.joinToString("\n"),
                         minecraftVersion = plan.minecraftVersion,
                         javaVersion = plan.javaVersion,
@@ -278,83 +440,38 @@ class IceCoreEngine(private val context: Context) {
                         allocatedRamMb = plan.allocatedRamMb,
                         hardware = hardware
                     )
-                    _sessionState.value = ProcessSessionState.Exited(
-                        instanceName = plan.instanceName,
-                        exitCode = 1,
-                        logLines = logs.toList(),
-                        diagnosis = diag
-                    )
-                }
-                return@launch
-            }
+                } else null
 
-            // Built-in ICE Runtime (Zero-Setup — no external OpenJDK ZIP needed)
-            _sessionState.value = ProcessSessionState.Preparing("Initializing ICE Built-in Runtime", 0.65f)
-            try {
-                val vmName = System.getProperty("java.vm.name") ?: "Android ART"
-                val jarInfo = JarFile(clientJar).use { jf ->
-                    val entryCount = jf.entries().asSequence().count()
-                    val mainClass = jf.manifest?.mainAttributes?.getValue("Main-Class") ?: "net.minecraft.client.main.Main"
-                    entryCount to mainClass
-                }
-                val sharedLibsCount = File(context.filesDir, "ice_shared/libraries")
-                    .walkTopDown()
-                    .count { it.isFile && it.extension.equals("jar", ignoreCase = true) }
-                val assetIndexesCount = File(context.filesDir, "ice_shared/assets/indexes")
-                    .listFiles()?.size ?: 0
-
-                appendLog("[ICE Core] Runtime: Built-in ICE Runtime ($vmName · ${hardware.primaryAbi}) — zero external files required")
-                appendLog("[ICE Core] Verified ${clientJar.name}: ${jarInfo.first} entries (Main-Class: ${jarInfo.second})")
-                appendLog("[ICE Core] Libraries ready: $sharedLibsCount JARs | Asset indexes: $assetIndexesCount | Java target: ${plan.javaVersion}")
-                appendLog("[ICE Core] JVM Flags: ${plan.jvmArgs.joinToString(" ")}")
-                appendLog("[ICE Core] Launch environment & graphics routing active. Tap Stop to end session.")
-
-                builtInSessionActive.set(true)
-                val startedAt = System.currentTimeMillis()
-                _sessionState.value = ProcessSessionState.Running(
-                    instanceName = plan.instanceName,
-                    minecraftVersion = plan.minecraftVersion,
-                    backend = plan.effectiveBackend,
-                    startedAtMs = startedAt,
-                    logLines = logs.toList()
-                )
-
-                while (builtInSessionActive.get()) {
-                    delay(350L)
-                }
-
-                appendLog("[ICE Core] Built-in runtime session stopped cleanly.")
                 _sessionState.value = ProcessSessionState.Exited(
                     instanceName = plan.instanceName,
-                    exitCode = 0,
-                    logLines = logs.toList(),
-                    diagnosis = null
-                )
-            } catch (e: Exception) {
-                builtInSessionActive.set(false)
-                appendLog("[EXCEPTION] Built-in runtime verification error: ${e.javaClass.simpleName}: ${e.localizedMessage}")
-                val diag = crashEngine.diagnose(
-                    logs = logs.joinToString("\n"),
-                    minecraftVersion = plan.minecraftVersion,
-                    javaVersion = plan.javaVersion,
-                    backend = plan.effectiveBackend,
-                    allocatedRamMb = plan.allocatedRamMb,
-                    hardware = hardware
-                )
-                _sessionState.value = ProcessSessionState.Exited(
-                    instanceName = plan.instanceName,
-                    exitCode = 1,
+                    exitCode = exitCode,
                     logLines = logs.toList(),
                     diagnosis = diag
                 )
+            } catch (e: CancellationException) {
+                terminateActiveProcess()
+                throw e
+            } catch (e: Exception) {
+                activeProcess = null
+                appendLog("[EXCEPTION] ${e.javaClass.simpleName}: ${e.localizedMessage}")
+                failWithLogs(1)
             }
         }
     }
 
     fun terminateActiveProcess() {
-        builtInSessionActive.set(false)
-        activeProcess?.destroy()
+        monitorJob?.cancel()
+        monitorJob = null
+        val proc = activeProcess
         activeProcess = null
+        if (proc != null) {
+            runCatching {
+                proc.destroy()
+                if (!proc.waitFor(250, TimeUnit.MILLISECONDS) && proc.isAlive) {
+                    proc.destroyForcibly()
+                }
+            }
+        }
     }
 
     fun resetSession() {

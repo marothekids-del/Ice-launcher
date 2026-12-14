@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -80,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.local.AccountType
 import com.example.core.local.GameInstance
+import com.example.core.service.IceWakeLockService
 import com.example.icecore.GraphicsBackend
 import com.example.icecore.GraphicsProfile
 import com.example.icecore.IceCoreEngine
@@ -146,6 +151,14 @@ fun SettingsScreen(
         if (uri != null) {
             viewModel.importJavaRuntime(pendingRuntimeMajor, uri)
         }
+    }
+
+    val wakeLockRunning by IceWakeLockService.isWakeLockActive.collectAsStateWithLifecycle()
+    val wakeNotifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        IceThemeState.setAcquireWakeLock(context, true)
+        IceWakeLockService.start(context)
     }
 
     val memPlan = remember(hardware, globalProfile) {
@@ -396,6 +409,51 @@ fun SettingsScreen(
                                 checked = IceThemeState.compactCards,
                                 onCheckedChange = { IceThemeState.setCompactCardsMode(context, it) },
                                 modifier = Modifier.testTag("toggle_compact_cards")
+                            )
+                        }
+
+                        HorizontalDivider(color = IceOutlineSubtle)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("Acquire WakeLock", style = MaterialTheme.typography.titleSmall, color = IceTextPrimary)
+                                    IceStatusBadge(
+                                        label = if (wakeLockRunning) "Active" else "Off",
+                                        color = if (wakeLockRunning) IceMint else IceTextSecondary,
+                                        containerColor = if (wakeLockRunning) IceMintContainer else IceSurfaceElevated
+                                    )
+                                }
+                                Text(
+                                    text = "Keep app awake in background until you tap Exit in notifications",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = IceTextSecondary
+                                )
+                            }
+                            IceToggleSwitch(
+                                checked = IceThemeState.acquireWakeLock,
+                                onCheckedChange = { enabled ->
+                                    IceThemeState.setAcquireWakeLock(context, enabled)
+                                    if (enabled) {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            wakeNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            IceWakeLockService.start(context)
+                                        }
+                                    } else {
+                                        IceWakeLockService.releaseOnly(context)
+                                    }
+                                },
+                                modifier = Modifier.testTag("toggle_acquire_wakelock")
                             )
                         }
                     }
@@ -680,6 +738,19 @@ fun SettingsScreen(
 
         // 5. RENDERER Expandable Selector
         item {
+            val effectiveBackend = if (globalBackend == GraphicsBackend.AUTO) {
+                viewModel.iceCore.graphicsEngine.evaluate(
+                    hardware = hardware,
+                    requestedBackend = GraphicsBackend.AUTO,
+                    requestedProfile = GraphicsProfile.BALANCED,
+                    minecraftVersion = activeInstance?.minecraftVersion ?: "1.21.4",
+                    hasSodiumOrIris = false,
+                    context = context
+                ).recommendedBackend
+            } else globalBackend
+            val (nativeSoReady, nativeSoPath, expectedLibs) = remember(effectiveBackend) {
+                viewModel.iceCore.graphicsEngine.probeRendererLibraries(context, effectiveBackend)
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "GRAPHICS RENDERER",
@@ -705,14 +776,28 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Rounded.Tv, contentDescription = null, tint = IceCyan, modifier = Modifier.size(19.dp))
                             }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = globalBackend.displayName.substringBefore(" ("),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = IceTextPrimary
+                                    )
+                                    IceStatusBadge(
+                                        label = if (nativeSoReady) ".so Ready" else ".so Missing",
+                                        color = if (nativeSoReady) IceMint else IceAmber,
+                                        containerColor = if (nativeSoReady) IceMintContainer else com.example.ui.theme.IceAmberContainer
+                                    )
+                                }
                                 Text(
-                                    text = globalBackend.displayName.substringBefore(" ("),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = IceTextPrimary
-                                )
-                                Text(
-                                    text = "OpenGL ES ${hardware.glesMajorMinor.first}.${hardware.glesMajorMinor.second} · ${if (hardware.vulkanSupported) "Vulkan supported" else "GLES only"}",
+                                    text = if (nativeSoReady) {
+                                        "Loaded: ${nativeSoPath?.substringAfterLast('/') ?: ""} · GLES ${hardware.glesMajorMinor.first}.${hardware.glesMajorMinor.second}"
+                                    } else {
+                                        "Requires ${expectedLibs.joinToString(" / ")} · GLES ${hardware.glesMajorMinor.first}.${hardware.glesMajorMinor.second} · ${if (hardware.vulkanSupported) "Vulkan supported" else "GLES only"}"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = IceTextSecondary
                                 )
@@ -820,12 +905,28 @@ fun SettingsScreen(
             }
         }
 
-        // 7. BUILT-IN ZERO-SETUP RUNTIME ENGINE
+        // 7. OPENJDK ARM64 RUNTIME ENGINE (Honest Verification)
         item {
             val selectedJavaTarget = activeInstance?.javaVersion?.toInt() ?: 21
+            val selectedRuntime = runtimes.firstOrNull { it.majorVersion == selectedJavaTarget }
+            val runtimeBadgeLabel = when {
+                selectedRuntime?.integrityVerified == true -> "Verified"
+                selectedRuntime?.installed == true -> "Check Failed"
+                else -> "Not Installed"
+            }
+            val runtimeBadgeColor = when {
+                selectedRuntime?.integrityVerified == true -> IceMint
+                selectedRuntime?.installed == true -> IceAmber
+                else -> IceCrimson
+            }
+            val runtimeBadgeContainer = when {
+                selectedRuntime?.integrityVerified == true -> IceMintContainer
+                selectedRuntime?.installed == true -> com.example.ui.theme.IceAmberContainer
+                else -> IceCrimsonContainer
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "RUNTIME ENGINE",
+                    text = "OPENJDK RUNTIME ENGINE",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = IceTextSecondary
                 )
@@ -851,22 +952,31 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "ICE Built-in Runtime",
+                                        text = "OpenJDK $selectedJavaTarget (${hardware.primaryAbi})",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = IceTextPrimary
                                     )
                                     IceStatusBadge(
-                                        label = "Ready",
-                                        color = IceMint,
-                                        containerColor = IceMintContainer
+                                        label = runtimeBadgeLabel,
+                                        color = runtimeBadgeColor,
+                                        containerColor = runtimeBadgeContainer
                                     )
                                 }
                                 Text(
-                                    text = "${hardware.primaryAbi} · Zero external OpenJDK files required",
+                                    text = selectedRuntime?.sourceNote
+                                        ?: "Import a compatible ${hardware.primaryAbi} OpenJDK $selectedJavaTarget .zip / .tar.gz build",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = IceTextSecondary
                                 )
                             }
+                            Text(
+                                text = "Verify",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = IceCyan,
+                                modifier = Modifier
+                                    .clickable { viewModel.refreshHardware() }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
                         }
 
                         if (activeInstance != null) {
@@ -900,18 +1010,18 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Advanced: Optional Custom JDK Override",
+                                text = "Manage OpenJDK Runtimes (GPLv2+CE · ${runtimes.count { it.integrityVerified }}/${runtimes.size} Verified)",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = IceTextSecondary
+                                color = IceCyan
                             )
                             Icon(
                                 imageVector = if (advancedJdkExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Toggle advanced JDK options",
+                                contentDescription = "Toggle runtime slots",
                                 tint = IceTextSecondary
                             )
                         }
 
-                        AnimatedVisibility(visible = advancedJdkExpanded) {
+                        AnimatedVisibility(visible = advancedJdkExpanded || selectedRuntime?.integrityVerified != true) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 runtimes.forEach { rt ->
                                     Row(
@@ -924,18 +1034,27 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = rt.label,
-                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = IceTextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = rt.label,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = IceTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                             Text(
                                                 text = rt.sourceNote,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = IceTextSecondary,
-                                                maxLines = 1,
+                                                color = when {
+                                                    rt.integrityVerified -> IceMint
+                                                    rt.installed -> IceAmber
+                                                    else -> IceTextSecondary
+                                                },
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
@@ -947,19 +1066,19 @@ fun SettingsScreen(
                                             border = BorderStroke(1.dp, IceOutline),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier
-                                                .height(32.dp)
+                                                .height(34.dp)
                                                 .testTag("import_java_${rt.majorVersion}_button")
                                         ) {
                                             Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = IceCyan, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Override", style = MaterialTheme.typography.labelSmall, color = IceTextPrimary)
+                                            Text(if (rt.installed) "Replace" else "Import", style = MaterialTheme.typography.labelSmall, color = IceTextPrimary)
                                         }
-                                        if (rt.isCustomImported) {
+                                        if (rt.installed) {
                                             IconButton(
                                                 onClick = { viewModel.removeJavaRuntime(rt.majorVersion) },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
-                                                Icon(Icons.Rounded.Delete, contentDescription = "Remove custom Java ${rt.majorVersion}", tint = IceCrimson, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Rounded.Delete, contentDescription = "Remove OpenJDK ${rt.majorVersion}", tint = IceCrimson, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                     }

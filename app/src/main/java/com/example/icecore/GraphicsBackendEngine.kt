@@ -1,17 +1,59 @@
 package com.example.icecore
 
+import android.content.Context
+import java.io.File
+
 /**
  * Selects the highest-FPS & highest-stability graphics translation backend
- * based on probed GPU capabilities, Minecraft version, and mod/shader profile.
+ * based on probed GPU capabilities, Minecraft version, mod/shader profile,
+ * and actually installed native `.so` translation libraries.
  */
 class GraphicsBackendEngine {
+
+    fun expectedLibraryNames(backend: GraphicsBackend): List<String> = when (backend) {
+        GraphicsBackend.MOBILEGLUES -> listOf("libmobileglues.so", "libMG.so")
+        GraphicsBackend.GL4ES -> listOf("libgl4es.so", "libgl4es_114.so", "libgl4es_115.so")
+        GraphicsBackend.ZINK_TURNIP -> listOf("libzink_dri.so", "libvulkan_freedreno.so")
+        GraphicsBackend.ANGLE -> listOf("libEGL_angle.so", "libGLESv2_angle.so")
+        GraphicsBackend.VIRGL -> listOf("libvirgl_test_server.so", "libvtest_wrapper.so")
+        GraphicsBackend.AUTO -> emptyList()
+    }
+
+    fun probeRendererLibraries(
+        context: Context?,
+        backend: GraphicsBackend
+    ): Triple<Boolean, String?, List<String>> {
+        val expected = expectedLibraryNames(backend)
+        if (context == null || expected.isEmpty()) {
+            return Triple(false, null, expected)
+        }
+        val searchDirs = buildList {
+            context.applicationInfo?.nativeLibraryDir?.let { add(File(it)) }
+            add(File(context.filesDir, "ice_renderers/${backend.name.lowercase()}"))
+            add(File(context.filesDir, "ice_renderers"))
+            add(File(context.filesDir, "ice_runtimes"))
+        }.filter { it.exists() && it.isDirectory }
+
+        for (dir in searchDirs) {
+            val found = dir.walkTopDown()
+                .maxDepth(3)
+                .firstOrNull { file ->
+                    file.isFile && file.length() > 0L && expected.any { it.equals(file.name, ignoreCase = false) }
+                }
+            if (found != null) {
+                return Triple(true, found.absolutePath, expected)
+            }
+        }
+        return Triple(false, null, expected)
+    }
 
     fun evaluate(
         hardware: DeviceHardwareSnapshot,
         requestedBackend: GraphicsBackend,
         requestedProfile: GraphicsProfile,
         minecraftVersion: String,
-        hasSodiumOrIris: Boolean
+        hasSodiumOrIris: Boolean,
+        context: Context? = null
     ): GraphicsRecommendation {
         val isLegacyMc = isLegacyMinecraft(minecraftVersion)
         val gles32Plus = hardware.glesMajorMinor.first > 3 ||
@@ -28,7 +70,12 @@ class GraphicsBackendEngine {
 
         val effectiveBackend = if (requestedBackend == GraphicsBackend.AUTO) autoBackend else requestedBackend
 
-        val warning = buildWarning(hardware, effectiveBackend, isLegacyMc, hasSodiumOrIris, gles32Plus)
+        val (nativeAvailable, detectedPath, expectedLibs) = probeRendererLibraries(context, effectiveBackend)
+        val gpuWarning = buildWarning(hardware, effectiveBackend, isLegacyMc, hasSodiumOrIris, gles32Plus)
+        val libWarning = if (!nativeAvailable && expectedLibs.isNotEmpty()) {
+            "Native translation library (${expectedLibs.joinToString(" or ")}) is not bundled in this APK or ice_renderers/."
+        } else null
+        val warning = listOfNotNull(gpuWarning, libWarning).joinToString(" ").ifBlank { null }
 
         val recommendedScale = when {
             hardware.thermalThrottling -> 70
@@ -52,7 +99,7 @@ class GraphicsBackendEngine {
             GraphicsBackend.AUTO -> ""
         }
 
-        val envVars = buildEnvironmentVariables(effectiveBackend, hardware, recommendedScale)
+        val envVars = buildEnvironmentVariables(effectiveBackend, hardware, recommendedScale, detectedPath, context)
 
         return GraphicsRecommendation(
             recommendedBackend = effectiveBackend,
@@ -60,7 +107,10 @@ class GraphicsBackendEngine {
             recommendedResolutionPercent = recommendedScale,
             reason = reason,
             compatibilityWarning = warning,
-            envVars = envVars
+            envVars = envVars,
+            isNativeLibAvailable = nativeAvailable,
+            detectedNativeLibPath = detectedPath,
+            requiredLibraryNames = expectedLibs
         )
     }
 
@@ -89,13 +139,26 @@ class GraphicsBackendEngine {
     private fun buildEnvironmentVariables(
         backend: GraphicsBackend,
         hardware: DeviceHardwareSnapshot,
-        scalePercent: Int
+        scalePercent: Int,
+        detectedNativeLibPath: String?,
+        context: Context?
     ): Map<String, String> {
         val vars = linkedMapOf(
             "ICE_CORE_RENDERER" to backend.name,
             "ICE_RESOLUTION_SCALE" to scalePercent.toString(),
             "ICE_GPU_VENDOR" to hardware.gpuVendor.name
         )
+        val libSearchPaths = buildList {
+            detectedNativeLibPath?.let { File(it).parentFile?.absolutePath }?.let { add(it) }
+            context?.applicationInfo?.nativeLibraryDir?.let { add(it) }
+        }.distinct()
+        if (libSearchPaths.isNotEmpty()) {
+            vars["ICE_RENDERER_LD_PATH"] = libSearchPaths.joinToString(":")
+        }
+        if (detectedNativeLibPath != null) {
+            vars["POJAV_RENDERER"] = backend.name.lowercase()
+            vars["ICE_RENDERER_LIB"] = detectedNativeLibPath
+        }
         when (backend) {
             GraphicsBackend.MOBILEGLUES -> {
                 vars["LIBGL_ES"] = "3"

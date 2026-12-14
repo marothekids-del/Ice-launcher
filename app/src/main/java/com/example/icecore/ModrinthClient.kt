@@ -1,5 +1,6 @@
 package com.example.icecore
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -31,11 +32,13 @@ data class ModrinthProjectHit(
 
 data class ModrinthDependency(
     val projectId: String?,
+    val versionId: String? = null,
     val dependencyType: String
 )
 
 data class ModrinthVersionInfo(
     val id: String,
+    val projectId: String = "",
     val name: String,
     val versionNumber: String,
     val gameVersions: List<String>,
@@ -43,11 +46,12 @@ data class ModrinthVersionInfo(
     val primaryFileName: String,
     val primaryDownloadUrl: String,
     val fileSizeBytes: Long,
+    val primarySha1: String? = null,
     val dependencies: List<ModrinthDependency>
 )
 
 /**
- * Real Modrinth v2, Fabric Meta, and Quilt Meta API client.
+ * Real Modrinth v2, Fabric Meta, Quilt Meta, Forge Promotions, and NeoForge Maven API client.
  */
 class ModrinthClient {
 
@@ -114,6 +118,8 @@ class ModrinthClient {
                 }
             }
             Result.success(results)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -161,6 +167,8 @@ class ModrinthClient {
                             break
                         }
                     }
+                    val hashes = chosenFile.optJSONObject("hashes")
+                    val sha1 = hashes?.optString("sha1", "")?.ifBlank { null }
                     val gameVers = obj.optJSONArray("game_versions")?.let { gv ->
                         (0 until gv.length()).map { gv.getString(it) }
                     } ?: emptyList()
@@ -172,6 +180,7 @@ class ModrinthClient {
                             val d = dp.getJSONObject(dIdx)
                             ModrinthDependency(
                                 projectId = d.optString("project_id", "").ifBlank { null },
+                                versionId = d.optString("version_id", "").ifBlank { null },
                                 dependencyType = d.optString("dependency_type", "optional")
                             )
                         }
@@ -180,6 +189,7 @@ class ModrinthClient {
                     add(
                         ModrinthVersionInfo(
                             id = obj.getString("id"),
+                            projectId = obj.optString("project_id", projectId),
                             name = obj.optString("name", obj.optString("version_number", "")),
                             versionNumber = obj.optString("version_number", ""),
                             gameVersions = gameVers,
@@ -187,12 +197,71 @@ class ModrinthClient {
                             primaryFileName = chosenFile.getString("filename"),
                             primaryDownloadUrl = chosenFile.getString("url"),
                             fileSizeBytes = chosenFile.optLong("size", 0L),
+                            primarySha1 = sha1,
                             dependencies = deps
                         )
                     )
                 }
             }
             Result.success(versions)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getVersionById(versionId: String): Result<ModrinthVersionInfo> = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url("https://api.modrinth.com/v2/version/$versionId")
+                .header("User-Agent", "ICELauncher/1.0 (Android)")
+                .build()
+            val body = http.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) error("Modrinth version HTTP ${resp.code}")
+                resp.body?.string().orEmpty()
+            }
+            val obj = JSONObject(body)
+            val files = obj.getJSONArray("files")
+            if (files.length() == 0) error("No files in Modrinth version $versionId")
+            var chosenFile = files.getJSONObject(0)
+            for (fIdx in 0 until files.length()) {
+                val f = files.getJSONObject(fIdx)
+                if (f.optBoolean("primary", false)) {
+                    chosenFile = f
+                    break
+                }
+            }
+            val sha1 = chosenFile.optJSONObject("hashes")?.optString("sha1", "")?.ifBlank { null }
+            val gameVers = obj.optJSONArray("game_versions")?.let { gv -> (0 until gv.length()).map { gv.getString(it) } } ?: emptyList()
+            val loaders = obj.optJSONArray("loaders")?.let { ld -> (0 until ld.length()).map { ld.getString(it) } } ?: emptyList()
+            val deps = obj.optJSONArray("dependencies")?.let { dp ->
+                (0 until dp.length()).map { dIdx ->
+                    val d = dp.getJSONObject(dIdx)
+                    ModrinthDependency(
+                        projectId = d.optString("project_id", "").ifBlank { null },
+                        versionId = d.optString("version_id", "").ifBlank { null },
+                        dependencyType = d.optString("dependency_type", "optional")
+                    )
+                }
+            } ?: emptyList()
+            Result.success(
+                ModrinthVersionInfo(
+                    id = obj.getString("id"),
+                    projectId = obj.optString("project_id", ""),
+                    name = obj.optString("name", obj.optString("version_number", "")),
+                    versionNumber = obj.optString("version_number", ""),
+                    gameVersions = gameVers,
+                    loaders = loaders,
+                    primaryFileName = chosenFile.getString("filename"),
+                    primaryDownloadUrl = chosenFile.getString("url"),
+                    fileSizeBytes = chosenFile.optLong("size", 0L),
+                    primarySha1 = sha1,
+                    dependencies = deps
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -216,10 +285,14 @@ class ModrinthClient {
                     }
                 }
                 Result.success(destinationFile)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
+
+    // --- Fabric Meta ---
 
     suspend fun fetchLatestFabricLoaderVersion(mcVersion: String): Result<String> =
         withContext(Dispatchers.IO) {
@@ -236,6 +309,143 @@ class ModrinthClient {
                 if (arr.length() == 0) error("No Fabric loader found for $mcVersion")
                 val loaderVer = arr.getJSONObject(0).getJSONObject("loader").getString("version")
                 Result.success(loaderVer)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun fetchFabricProfileJson(mcVersion: String, loaderVersion: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val resolvedLoader = loaderVersion.ifBlank {
+                    fetchLatestFabricLoaderVersion(mcVersion).getOrThrow()
+                }
+                val url = "https://meta.fabricmc.net/v2/versions/loader/$mcVersion/$resolvedLoader/profile/json"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "ICELauncher/1.0 (Android)")
+                    .build()
+                val body = http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Fabric profile HTTP ${resp.code}")
+                    resp.body?.string().orEmpty()
+                }
+                require(body.isNotBlank() && JSONObject(body).has("mainClass")) {
+                    "Invalid Fabric profile JSON returned for $mcVersion / $resolvedLoader"
+                }
+                Result.success(body)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    // --- Quilt Meta ---
+
+    suspend fun fetchLatestQuiltLoaderVersion(mcVersion: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder()
+                    .url("https://meta.quiltmc.org/v3/versions/loader/$mcVersion")
+                    .header("User-Agent", "ICELauncher/1.0 (Android)")
+                    .build()
+                val body = http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Quilt Meta HTTP ${resp.code}")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                if (arr.length() == 0) error("No Quilt loader found for $mcVersion")
+                val loaderVer = arr.getJSONObject(0).getJSONObject("loader").getString("version")
+                Result.success(loaderVer)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun fetchQuiltProfileJson(mcVersion: String, loaderVersion: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val resolvedLoader = loaderVersion.ifBlank {
+                    fetchLatestQuiltLoaderVersion(mcVersion).getOrThrow()
+                }
+                val url = "https://meta.quiltmc.org/v3/versions/loader/$mcVersion/$resolvedLoader/profile/json"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "ICELauncher/1.0 (Android)")
+                    .build()
+                val body = http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Quilt profile HTTP ${resp.code}")
+                    resp.body?.string().orEmpty()
+                }
+                require(body.isNotBlank() && JSONObject(body).has("mainClass")) {
+                    "Invalid Quilt profile JSON returned for $mcVersion / $resolvedLoader"
+                }
+                Result.success(body)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    // --- Forge & NeoForge Metadata ---
+
+    suspend fun fetchForgeBuildForMc(mcVersion: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder()
+                    .url("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json")
+                    .header("User-Agent", "ICELauncher/1.0 (Android)")
+                    .build()
+                val body = http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Forge promotions HTTP ${resp.code}")
+                    resp.body?.string().orEmpty()
+                }
+                val promos = JSONObject(body).optJSONObject("promos") ?: error("Missing Forge promos object")
+                val recommended = promos.optString("$mcVersion-recommended", "").ifBlank {
+                    promos.optString("$mcVersion-latest", "")
+                }
+                if (recommended.isBlank()) error("No Forge build published for MC $mcVersion")
+                Result.success(recommended)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun fetchNeoForgeBuildForMc(mcVersion: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder()
+                    .url("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge")
+                    .header("User-Agent", "ICELauncher/1.0 (Android)")
+                    .build()
+                val body = http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) error("NeoForge Maven HTTP ${resp.code}")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONObject(body).optJSONArray("versions") ?: error("Missing NeoForge versions")
+                val parts = mcVersion.split(".")
+                val prefix = if (parts.size >= 2 && parts[0] == "1") {
+                    val minor = parts[1]
+                    val patch = parts.getOrNull(2) ?: "0"
+                    "$minor.$patch."
+                } else ""
+                val matches = buildList {
+                    for (i in 0 until arr.length()) {
+                        val v = arr.getString(i)
+                        if (prefix.isEmpty() || v.startsWith(prefix)) add(v)
+                    }
+                }
+                val latest = matches.lastOrNull() ?: error("No NeoForge build found for MC $mcVersion")
+                Result.success(latest)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }

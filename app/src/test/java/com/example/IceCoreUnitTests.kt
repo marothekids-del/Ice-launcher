@@ -225,4 +225,96 @@ class IceCoreUnitTests {
         canvas.undo()
         assertTrue(canvas.canRedo)
     }
+
+    @Test
+    fun iceCoreEngine_substituteLaunchTokens_replacesAllVariables() {
+        val template = listOf(
+            "--username", "\${auth_player_name}",
+            "--assetsDir", "\${assets_root}",
+            "--assetIndex", "\${assets_index_name}",
+            "--accessToken", "\${auth_access_token}",
+            "--userType", "\${user_type}"
+        )
+        val resolved = com.example.icecore.IceCoreEngine.substituteLaunchTokens(
+            template,
+            mapOf(
+                "auth_player_name" to "Alex_MC",
+                "assets_root" to "/data/assets",
+                "assets_index_name" to "17",
+                "auth_access_token" to "tok_abc",
+                "user_type" to "msa"
+            )
+        )
+        assertEquals(
+            listOf("--username", "Alex_MC", "--assetsDir", "/data/assets", "--assetIndex", "17", "--accessToken", "tok_abc", "--userType", "msa"),
+            resolved
+        )
+    }
+
+    @Test
+    fun mojangClient_formatsMavenCoordinatesAndAssetPaths() {
+        assertEquals(
+            "com/mojang/brigadier/1.2.9/brigadier-1.2.9.jar",
+            com.example.icecore.MojangVersionClient.mavenCoordinatesToPath("com.mojang:brigadier:1.2.9")
+        )
+        assertEquals(
+            "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar",
+            com.example.icecore.MojangVersionClient.mavenCoordinatesToPath("org.lwjgl:lwjgl:3.3.3:natives-linux")
+        )
+        assertEquals(
+            "ab/abcdef123456",
+            com.example.icecore.MojangVersionClient.formatAssetRelativePath("abcdef123456")
+        )
+    }
+
+    @Test
+    fun touchInputBridge_translatesJoystickAndCustomBindings() {
+        val bridge = com.example.features.controls.TouchInputBridge(deadZone = 0.2f, lookSensitivity = 2.0f)
+        // Within deadzone -> no events
+        val dead = bridge.updateJoystickVector(0.1f, -0.1f)
+        assertTrue(dead.isEmpty())
+
+        // Push stick forward -> emits FORWARD DOWN (KEYCODE_W = 51)
+        val pressed = bridge.updateJoystickVector(0f, -0.9f)
+        assertEquals(1, pressed.size)
+        assertEquals("W DOWN", pressed.first().label)
+        assertTrue(pressed.first().isDown)
+        assertEquals(51, pressed.first().androidKeyCode)
+
+        // Return to center -> emits FORWARD UP
+        val released = bridge.updateJoystickVector(0f, 0f)
+        assertEquals(1, released.size)
+        assertEquals("W UP", released.first().label)
+        org.junit.Assert.assertFalse(released.first().isDown)
+
+        // Remap JUMP to custom keyCode 99 and verify dispatchAction uses remap
+        bridge.updateBindings(
+            listOf(
+                com.example.features.controls.HardwareKeyBinding(
+                    action = com.example.features.controls.ControlActionType.JUMP,
+                    androidKeyCode = 99,
+                    keyLabel = "CUSTOM_JUMP"
+                )
+            )
+        )
+        val customJump = bridge.dispatchAction(com.example.features.controls.ControlActionType.JUMP, isDown = true)
+        assertEquals(99, customJump.androidKeyCode)
+    }
+
+    @Test
+    fun graphicsBackend_reportsUnbundledNativeLibrariesHonestlyWithoutContext() {
+        val engine = GraphicsBackendEngine()
+        val rec = engine.evaluate(
+            hardware = adrenoHardware(),
+            requestedBackend = GraphicsBackend.MOBILEGLUES,
+            requestedProfile = GraphicsProfile.BALANCED,
+            minecraftVersion = "1.21.4",
+            hasSodiumOrIris = true,
+            context = null
+        )
+        org.junit.Assert.assertFalse(rec.isNativeLibAvailable)
+        assertTrue(rec.requiredLibraryNames.contains("libmobileglues.so"))
+        assertNotNull(rec.compatibilityWarning)
+        assertTrue(rec.compatibilityWarning!!.contains("libmobileglues.so"))
+    }
 }

@@ -1,6 +1,12 @@
 package com.example.ui.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -163,6 +169,26 @@ fun AppNavigation() {
             }
         }
     )
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && com.example.ui.theme.IceThemeState.acquireWakeLock) {
+            com.example.core.service.IceWakeLockService.start(context)
+        }
+    }
+
+    LaunchedEffect(com.example.ui.theme.IceThemeState.acquireWakeLock) {
+        if (com.example.ui.theme.IceThemeState.acquireWakeLock) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                com.example.core.service.IceWakeLockService.start(context)
+            }
+        }
+    }
 
     val activeAccount by viewModel.activeAccount.collectAsStateWithLifecycle()
 

@@ -13,4 +13,8 @@
     <string name="diagnose_crash">Check Crash Log</string>
     <string name="analyze_screenshot">Check Screenshot</string>
     <string name="quick_troubleshoot">Help Guide</string>
+    <string name="wakelock_channel_name">Keep-Alive &amp; WakeLock</string>
+    <string name="wakelock_notif_title">ICE Launcher Running</string>
+    <string name="wakelock_notif_text">WakeLock active — tap Exit to close app</string>
+    <string name="wakelock_action_exit">Exit</string>
 </resources>

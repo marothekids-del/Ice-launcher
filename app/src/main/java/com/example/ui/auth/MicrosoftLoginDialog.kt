@@ -116,9 +116,15 @@ fun MicrosoftLoginDialog(
                                         if (handledRedirect || urlStr.isNullOrBlank()) return false
                                         if (urlStr.startsWith(MicrosoftAuthManager.REDIRECT_URI)) {
                                             val uri = Uri.parse(urlStr)
-                                            val code = uri.getQueryParameter("code")
-                                            val error = uri.getQueryParameter("error")
-                                            val errorDesc = uri.getQueryParameter("error_description")
+                                            var code = uri.getQueryParameter("code")
+                                            var error = uri.getQueryParameter("error")
+                                            var errorDesc = uri.getQueryParameter("error_description")
+                                            if (code.isNullOrBlank() && !uri.fragment.isNullOrBlank()) {
+                                                val fragUri = Uri.parse("https://localhost/?${uri.fragment}")
+                                                code = fragUri.getQueryParameter("code")
+                                                error = error ?: fragUri.getQueryParameter("error")
+                                                errorDesc = errorDesc ?: fragUri.getQueryParameter("error_description")
+                                            }
                                             handledRedirect = true
                                             when {
                                                 !code.isNullOrBlank() -> onCodeCaptured(code)
@@ -141,6 +147,17 @@ fun MicrosoftLoginDialog(
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isLoading = false
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: android.webkit.WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true && !handledRedirect) {
+                                            handledRedirect = true
+                                            onError(error?.description?.toString() ?: "Failed to load Microsoft sign-in page")
+                                        }
                                     }
                                 }
                                 loadUrl(MicrosoftAuthManager.buildLiveAuthorizeUrl())

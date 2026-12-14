@@ -74,12 +74,12 @@ class DeviceCapabilityDetector(private val context: Context) {
     private fun probeEglGpu(): Triple<String, String, String> {
         cachedGpuProbe?.let { return it }
 
-        var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
-        var context: EGLContext = EGL14.EGL_NO_CONTEXT
-        var surface: EGLSurface = EGL14.EGL_NO_SURFACE
+        var display: EGLDisplay? = null
+        var context: EGLContext? = null
+        var surface: EGLSurface? = null
         return try {
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-            if (display == EGL14.EGL_NO_DISPLAY) {
+            if (display == null || display == EGL14.EGL_NO_DISPLAY) {
                 return Triple("Unknown", "Unavailable EGL Display", "OpenGL ES 2.0")
             }
             val version = IntArray(2)
@@ -99,13 +99,13 @@ class DeviceCapabilityDetector(private val context: Context) {
 
             val ctxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
             context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
-            if (context == EGL14.EGL_NO_CONTEXT) {
+            if (context == null || context == EGL14.EGL_NO_CONTEXT) {
                 val fallbackCtx = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
                 context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, fallbackCtx, 0)
             }
             val pbufferAttribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
             surface = EGL14.eglCreatePbufferSurface(display, config, pbufferAttribs, 0)
-            if (context != EGL14.EGL_NO_CONTEXT && surface != EGL14.EGL_NO_SURFACE) {
+            if (context != null && context != EGL14.EGL_NO_CONTEXT && surface != null && surface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglMakeCurrent(display, surface, surface, context)
                 val vendor = GLES20.glGetString(GLES20.GL_VENDOR)?.trim().orEmpty().ifEmpty { "Unknown" }
                 val renderer = GLES20.glGetString(GLES20.GL_RENDERER)?.trim().orEmpty().ifEmpty { "Unknown GPU" }
@@ -118,10 +118,10 @@ class DeviceCapabilityDetector(private val context: Context) {
             Triple("Unknown", "EGL Probe Unsupported", "OpenGL ES 2.0")
         } finally {
             try {
-                if (display != EGL14.EGL_NO_DISPLAY) {
+                if (display != null && display != EGL14.EGL_NO_DISPLAY) {
                     EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-                    if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
-                    if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+                    if (surface != null && surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+                    if (context != null && context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
                     EGL14.eglTerminate(display)
                 }
             } catch (_: Throwable) {

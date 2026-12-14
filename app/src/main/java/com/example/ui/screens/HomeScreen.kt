@@ -61,6 +61,7 @@ import com.example.core.local.AccountType
 import com.example.core.local.GameInstance
 import com.example.core.local.LauncherAccount
 import com.example.core.local.UserProfile
+import com.example.core.service.IceWakeLockService
 import com.example.icecore.GraphicsBackend
 import com.example.icecore.ModLoader
 import com.example.icecore.PerformanceProfile
@@ -107,9 +108,13 @@ fun HomeScreen(
     val installedMods by viewModel.installedMods.collectAsStateWithLifecycle()
     val localWorlds by viewModel.localWorlds.collectAsStateWithLifecycle()
     val javaRuntimes by viewModel.javaRuntimes.collectAsStateWithLifecycle()
+    val controlLayoutsState by viewModel.controlLayouts.collectAsStateWithLifecycle()
+    val showControlsOverlay by viewModel.showInGameControlsOverlay.collectAsStateWithLifecycle()
+    val wakeLockActive by IceWakeLockService.isWakeLockActive.collectAsStateWithLifecycle()
 
     val userProfile: UserProfile? = (profileState as? UiState.Success)?.data
     val instances: List<GameInstance> = (instancesState as? UiState.Success)?.data.orEmpty()
+    val controlLayouts = (controlLayoutsState as? UiState.Success)?.data.orEmpty()
     val activeInstance = remember(instances, userProfile) {
         instances.firstOrNull { it.id == userProfile?.activeInstanceId } ?: instances.firstOrNull()
     }
@@ -129,7 +134,9 @@ fun HomeScreen(
     val locallyInstalled = activeInstance != null &&
         viewModel.iceCore.versionClient.isVersionInstalledLocally(
             activeInstance.id,
-            activeInstance.minecraftVersion
+            activeInstance.minecraftVersion,
+            ModLoader.fromString(activeInstance.modLoader),
+            activeInstance.loaderVersion
         )
 
     val launchPlan = remember(activeInstance, activeProfile, hardware, activeAccount, javaRuntimes, locallyInstalled) {
@@ -140,6 +147,19 @@ fun HomeScreen(
         launchPlan?.effectiveBackend?.name ?: activeInstance?.graphicsBackend ?: "AUTO"
     )
 
+    val overlayButtons = remember(activeInstance?.controlLayoutId, controlLayouts) {
+        val layout = controlLayouts.firstOrNull { it.id == activeInstance?.controlLayoutId }
+            ?: controlLayouts.firstOrNull()
+        if (layout != null) {
+            com.example.features.controls.TouchControlCodec.decodeButtons(layout.buttonsJson)
+        } else {
+            com.example.features.controls.TouchControlCodec.presetButtons(
+                com.example.features.controls.ControlPreset.DEFAULT,
+                false
+            )
+        }
+    }
+
     ProcessSessionConsoleSheet(
         sessionState = sessionState,
         onTerminate = { viewModel.iceCore.terminateActiveProcess() },
@@ -148,7 +168,12 @@ fun HomeScreen(
             viewModel.iceCore.resetSession()
             onOpenDiagnostics(logs)
         },
-        onOpenSettings = onOpenSettings
+        onRestart = { viewModel.restartActiveSession() },
+        onOpenSettings = onOpenSettings,
+        showControlsOverlay = showControlsOverlay,
+        onToggleControlsOverlay = { viewModel.setInGameControlsOverlayVisible(!showControlsOverlay) },
+        controlsOverlayButtons = overlayButtons,
+        touchInputBridge = viewModel.touchInputBridge
     )
 
     LazyColumn(
@@ -168,7 +193,7 @@ fun HomeScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -182,6 +207,21 @@ fun HomeScreen(
                         color = IceTextMuted,
                         maxLines = 1
                     )
+                    if (wakeLockActive) {
+                        Surface(
+                            onClick = onOpenSettings,
+                            color = IceSurface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, IceMint.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "WakeLock On",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = IceMint,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -283,6 +323,12 @@ fun HomeScreen(
                     if (activeInstance != null) {
                         val ramGb = activeInstance.allocatedRamMb / 1024.0
                         val ramLabel = if (ramGb % 1.0 == 0.0) "${ramGb.toInt()} GB" else "${"%.1f".format(ramGb)} GB"
+                        val matchingRuntime = javaRuntimes.firstOrNull { it.majorVersion == activeInstance.javaVersion.toInt() }
+                        val runtimeTag = when {
+                            matchingRuntime?.integrityVerified == true -> "OpenJDK ${activeInstance.javaVersion} · Verified"
+                            matchingRuntime?.installed == true -> "OpenJDK ${activeInstance.javaVersion} · Check"
+                            else -> "OpenJDK ${activeInstance.javaVersion} · Missing"
+                        }
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -290,7 +336,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            CompactStatusTag("Built-in Runtime · Ready")
+                            CompactStatusTag(runtimeTag)
                             CompactStatusTag("$ramLabel RAM")
                             CompactStatusTag("${activeInstance.resolutionScalePercent}% Scale")
                             CompactStatusTag("${installedMods.count { it.enabled }} mods")
@@ -330,14 +376,26 @@ fun HomeScreen(
         if (downloadProgress != null) {
             item {
                 val dp = downloadProgress!!
+                val speedText = when {
+                    dp.speedBytesPerSec >= 1_048_576L -> "${"%.1f".format(dp.speedBytesPerSec / 1_048_576.0)} MB/s"
+                    dp.speedBytesPerSec >= 1024L -> "${dp.speedBytesPerSec / 1024L} KB/s"
+                    else -> ""
+                }
                 IcePanelCard(borderColor = IceCyan.copy(alpha = 0.55f)) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(dp.stage, style = MaterialTheme.typography.titleSmall, color = IceCyan)
-                            Text("${dp.completedItems}/${dp.totalItems}", style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(dp.stage, style = MaterialTheme.typography.titleSmall, color = IceCyan, modifier = Modifier.weight(1f))
+                            Text(
+                                text = listOfNotNull("${dp.percent}%", "${dp.completedItems}/${dp.totalItems}", speedText.ifBlank { null }).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                         LinearProgressIndicator(
                             progress = { dp.fraction },
@@ -348,13 +406,29 @@ fun HomeScreen(
                             color = IceCyan,
                             trackColor = IceOutline
                         )
-                        Text(
-                            text = dp.currentFile,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = IceTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = dp.currentFile,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IceTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Cancel",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = com.example.ui.theme.IceCrimson,
+                                modifier = Modifier
+                                    .clickable { viewModel.cancelActiveDownload() }
+                                    .padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
+                                    .testTag("home_cancel_download_button")
+                            )
+                        }
                     }
                 }
             }
@@ -396,6 +470,15 @@ fun HomeScreen(
                         },
                         modifier = Modifier.testTag("launch_game_button")
                     )
+
+                    if (isRunning) {
+                        DarkActionPill(
+                            text = "Stop",
+                            icon = Icons.Rounded.Warning,
+                            onClick = { viewModel.iceCore.resetSession() },
+                            modifier = Modifier.testTag("home_stop_session_button")
+                        )
+                    }
 
                     if (!locallyInstalled) {
                         DarkActionPill(
