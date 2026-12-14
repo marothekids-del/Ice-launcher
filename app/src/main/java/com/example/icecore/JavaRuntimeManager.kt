@@ -3,12 +3,32 @@ package com.example.icecore
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.tukaani.xz.XZInputStream
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
+
+data class RuntimeDownloadProgress(
+    val majorVersion: Int,
+    val stage: String,
+    val bytesDownloaded: Long,
+    val totalBytes: Long
+) {
+    val fraction: Float
+        get() = if (totalBytes > 0L) (bytesDownloaded.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
+}
 
 data class ElfBinaryInspection(
     val isValidElf: Boolean,
@@ -46,6 +66,15 @@ class JavaRuntimeManager(private val context: Context) {
     private val runtimesRoot: File
         get() = File(context.filesDir, "ice_runtimes").apply { mkdirs() }
 
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    @Volatile
+    private var activeDownloadCall: Call? = null
+
     private val execCheckCache = mutableMapOf<String, Pair<Long, Pair<Boolean, String>>>()
 
     fun requiredJavaMajorForMinecraft(mcVersion: String): Int {
@@ -79,7 +108,7 @@ class JavaRuntimeManager(private val context: Context) {
                 runLiveExecCheck = runLiveExecCheck
             )
             val sourceNote = when {
-                !check.installed -> "Not installed — import an $abi OpenJDK $major archive (.zip / .tar.gz)"
+                !check.installed -> "Not installed — tap Download or import an $abi OpenJDK $major (.tar.xz / .tar.gz / .zip)"
                 check.integrityVerified -> "Verified OpenJDK ${check.detectedMajor ?: major} (${check.detectedAbi}) · Ready"
                 else -> check.detail
             }
@@ -361,45 +390,211 @@ class JavaRuntimeManager(private val context: Context) {
             stagingDir.mkdirs()
 
             context.contentResolver.openInputStream(uri)?.use { rawStream ->
-                val buffered = BufferedInputStream(rawStream, 64 * 1024)
-                buffered.mark(4)
-                val b0 = buffered.read()
-                val b1 = buffered.read()
-                buffered.reset()
-
-                when {
-                    b0 == 0x50 && b1 == 0x4B -> extractZip(buffered, stagingDir)
-                    b0 == 0x1F && b1 == 0x8B -> GZIPInputStream(buffered).use { gz -> extractTar(gz, stagingDir) }
-                    else -> extractTar(buffered, stagingDir)
-                }
+                extractArchiveStream(rawStream, stagingDir)
             } ?: return Result.failure(IllegalStateException("Could not open selected archive."))
 
-            unwrapNestedRuntimeRoot(stagingDir)
-            markBinariesExecutable(stagingDir)
-
-            val check = verifyRuntimeDirectory(stagingDir, expectedMajor = majorVersion, expectedAbi = abi, runLiveExecCheck = true)
-            if (!check.installed) {
-                stagingDir.deleteRecursively()
-                return Result.failure(IllegalStateException(check.detail))
-            }
-            if (check.detectedAbi.isNotBlank() && check.detectedAbi != abi && check.detectedAbi != "unknown") {
-                stagingDir.deleteRecursively()
-                return Result.failure(IllegalStateException(check.detail))
-            }
-
-            if (targetDir.exists()) targetDir.deleteRecursively()
-            if (!stagingDir.renameTo(targetDir)) {
-                stagingDir.copyRecursively(targetDir, overwrite = true)
-                stagingDir.deleteRecursively()
-                markBinariesExecutable(targetDir)
-            }
-
-            val inspected = inspectRuntimes(runLiveExecCheck = true).first { it.majorVersion == majorVersion }
-            Result.success(inspected)
+            return finalizeStagedRuntime(majorVersion, abi, stagingDir, targetDir)
         } catch (e: Exception) {
             stagingDir.deleteRecursively()
             Result.failure(e)
         }
+    }
+
+    fun cancelRuntimeDownload() {
+        runCatching { activeDownloadCall?.cancel() }
+        activeDownloadCall = null
+    }
+
+    /**
+     * Downloads an official OpenJDK ARM64 (or device ABI) archive on demand from
+     * `PojavLauncherTeam/android-openjdk-build-multiarch` GitHub Releases, verifies SHA-256
+     * when available, extracts `.tar.xz`/`.tar.gz`/`.zip`, inspects ELF & `release`, and verifies
+     * live `bin/java -version` execution. Never bundles runtimes inside the APK.
+     */
+    suspend fun downloadRuntimeForMajor(
+        majorVersion: Int,
+        onProgress: (RuntimeDownloadProgress) -> Unit = {}
+    ): Result<JavaRuntimeInfo> = withContext(Dispatchers.IO) {
+        val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
+        val stagingDir = File(runtimesRoot, ".staging-dl-jre-$majorVersion-${System.currentTimeMillis()}")
+        val targetDir = File(runtimesRoot, "jre-$majorVersion-$abi")
+        val tempArchive = File(context.cacheDir, "jre-$majorVersion-$abi.download")
+        try {
+            if (stagingDir.exists()) stagingDir.deleteRecursively()
+            stagingDir.mkdirs()
+
+            onProgress(RuntimeDownloadProgress(majorVersion, "Querying OpenJDK $majorVersion ($abi) releases", 0L, 0L))
+            val resolved = resolveArm64ReleaseAsset(majorVersion, abi)
+                ?: return@withContext Result.failure(
+                    IllegalStateException("No compatible OpenJDK $majorVersion ($abi) release archive found online. Import a local archive manually.")
+                )
+
+            val (assetName, downloadUrl, expectedSha256) = resolved
+            onProgress(RuntimeDownloadProgress(majorVersion, "Downloading $assetName", 0L, 0L))
+
+            val req = Request.Builder()
+                .url(downloadUrl)
+                .header("User-Agent", "ICELauncher/1.0 (Android)")
+                .build()
+            val call = http.newCall(req)
+            activeDownloadCall = call
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        error("OpenJDK download failed (HTTP ${resp.code})")
+                    }
+                    val body = resp.body ?: error("Empty download body")
+                    val total = body.contentLength().coerceAtLeast(0L)
+                    var readTotal = 0L
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempArchive).use { out ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n == -1) break
+                                out.write(buf, 0, n)
+                                readTotal += n
+                                onProgress(RuntimeDownloadProgress(majorVersion, "Downloading $assetName", readTotal, total))
+                            }
+                        }
+                    }
+                }
+            } finally {
+                activeDownloadCall = null
+            }
+
+            if (!expectedSha256.isNullOrBlank()) {
+                onProgress(RuntimeDownloadProgress(majorVersion, "Verifying SHA-256 checksum", 1L, 1L))
+                val actualSha = computeSha256(tempArchive)
+                if (!actualSha.equals(expectedSha256.trim(), ignoreCase = true)) {
+                    tempArchive.delete()
+                    error("SHA-256 verification failed for $assetName.")
+                }
+            }
+
+            onProgress(RuntimeDownloadProgress(majorVersion, "Extracting $assetName", 1L, 1L))
+            tempArchive.inputStream().use { input ->
+                extractArchiveStream(input, stagingDir)
+            }
+            tempArchive.delete()
+
+            onProgress(RuntimeDownloadProgress(majorVersion, "Verifying ELF & bin/java -version", 1L, 1L))
+            finalizeStagedRuntime(majorVersion, abi, stagingDir, targetDir)
+        } catch (e: CancellationException) {
+            tempArchive.delete()
+            stagingDir.deleteRecursively()
+            throw e
+        } catch (e: Exception) {
+            tempArchive.delete()
+            stagingDir.deleteRecursively()
+            Result.failure(e)
+        }
+    }
+
+    private fun resolveArm64ReleaseAsset(majorVersion: Int, abi: String): Triple<String, String, String?>? {
+        val archTokens = when (abi.lowercase()) {
+            "arm64-v8a" -> listOf("arm64", "aarch64")
+            "armeabi-v7a" -> listOf("arm-", "arm_", "arm32", "armeabi")
+            "x86_64" -> listOf("x86_64", "amd64", "x64")
+            else -> listOf("arm64", "aarch64")
+        }
+        val jreTagPrefix = "jre$majorVersion"
+        val req = Request.Builder()
+            .url("https://api.github.com/repos/PojavLauncherTeam/android-openjdk-build-multiarch/releases?per_page=20")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "ICELauncher/1.0 (Android)")
+            .build()
+
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("GitHub Releases API HTTP ${resp.code}")
+            val releases = JSONArray(resp.body?.string().orEmpty())
+            for (i in 0 until releases.length()) {
+                val rel = releases.getJSONObject(i)
+                val assets = rel.optJSONArray("assets") ?: continue
+                for (j in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(j)
+                    val name = asset.optString("name", "")
+                    val lower = name.lowercase()
+                    val isArchive = lower.endsWith(".tar.xz") || lower.endsWith(".tar.gz") || lower.endsWith(".zip")
+                    if (!isArchive) continue
+                    val matchesMajor = lower.startsWith("$jreTagPrefix-") || lower.contains("-$jreTagPrefix-") || lower.contains("jre-$majorVersion")
+                    val matchesArch = archTokens.any { lower.contains(it) }
+                    if (matchesMajor && matchesArch) {
+                        val dlUrl = asset.getString("browser_download_url")
+                        val digestField = asset.optString("digest", "").removePrefix("sha256:").ifBlank { null }
+                        return Triple(name, dlUrl, digestField)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun finalizeStagedRuntime(
+        majorVersion: Int,
+        abi: String,
+        stagingDir: File,
+        targetDir: File
+    ): Result<JavaRuntimeInfo> {
+        unwrapNestedRuntimeRoot(stagingDir)
+        markBinariesExecutable(stagingDir)
+
+        val check = verifyRuntimeDirectory(stagingDir, expectedMajor = majorVersion, expectedAbi = abi, runLiveExecCheck = true)
+        if (!check.installed) {
+            stagingDir.deleteRecursively()
+            return Result.failure(IllegalStateException(check.detail))
+        }
+        if (check.detectedAbi.isNotBlank() && check.detectedAbi != abi && check.detectedAbi != "unknown") {
+            stagingDir.deleteRecursively()
+            return Result.failure(IllegalStateException(check.detail))
+        }
+
+        if (targetDir.exists()) targetDir.deleteRecursively()
+        if (!stagingDir.renameTo(targetDir)) {
+            stagingDir.copyRecursively(targetDir, overwrite = true)
+            stagingDir.deleteRecursively()
+            markBinariesExecutable(targetDir)
+        }
+
+        val inspected = inspectRuntimes(runLiveExecCheck = true).first { it.majorVersion == majorVersion }
+        return Result.success(inspected)
+    }
+
+    fun extractArchiveStream(rawStream: InputStream, stagingDir: File) {
+        val buffered = BufferedInputStream(rawStream, 64 * 1024)
+        buffered.mark(6)
+        val header = ByteArray(6)
+        val read = readFully(buffered, header)
+        buffered.reset()
+
+        when {
+            read >= 2 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() ->
+                extractZip(buffered, stagingDir)
+            read >= 2 && header[0] == 0x1F.toByte() && header[1] == 0x8B.toByte() ->
+                GZIPInputStream(buffered).use { gz -> extractTar(gz, stagingDir) }
+            read >= 6 &&
+                header[0] == 0xFD.toByte() &&
+                header[1] == 0x37.toByte() &&
+                header[2] == 0x7A.toByte() &&
+                header[3] == 0x58.toByte() &&
+                header[4] == 0x5A.toByte() &&
+                header[5] == 0x00.toByte() ->
+                XZInputStream(buffered).use { xz -> extractTar(xz, stagingDir) }
+            else -> extractTar(buffered, stagingDir)
+        }
+    }
+
+    private fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n == -1) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun extractZip(input: InputStream, targetDir: File) {

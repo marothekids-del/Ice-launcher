@@ -97,6 +97,12 @@ data class MemoryBudgetPlan(
     val warningMessage: String?
 )
 
+enum class Gl4esCompatibilityTier(val displayName: String) {
+    COMPATIBLE("Compatible"),
+    CONDITIONAL("Conditional"),
+    UNSUPPORTED("Unsupported")
+}
+
 data class GraphicsRecommendation(
     val recommendedBackend: GraphicsBackend,
     val recommendedProfile: GraphicsProfile,
@@ -106,7 +112,9 @@ data class GraphicsRecommendation(
     val envVars: Map<String, String>,
     val isNativeLibAvailable: Boolean = false,
     val detectedNativeLibPath: String? = null,
-    val requiredLibraryNames: List<String> = emptyList()
+    val requiredLibraryNames: List<String> = emptyList(),
+    val gl4esCompatibility: Gl4esCompatibilityTier? = null,
+    val gl4esCompatibilityNote: String? = null
 )
 
 data class JavaRuntimeInfo(

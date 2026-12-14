@@ -32,6 +32,22 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.game.GameSurfaceActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:label="@string/title_game_viewport"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.MyApplication" />
+
+        <activity
+            android:name=".ui.game.GameSurfaceActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:label="@string/title_game_viewport"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.MyApplication" />
+
         <service
             android:name=".core.service.IceWakeLockService"
             android:exported="false"

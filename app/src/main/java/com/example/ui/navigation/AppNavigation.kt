@@ -158,7 +158,7 @@ fun AppNavigation() {
                 IceLauncherViewModel(
                     repository = IceLocalRepository(context),
                     aiRepository = IceAiRepository(),
-                    iceCore = IceCoreEngine(context),
+                    iceCore = com.example.icecore.IceCoreSessionHost.getEngine(context),
                     msAuth = MicrosoftAuthManager(EncryptedTokenStore(context)),
                     serverPinger = ServerPinger(),
                     worldManager = WorldManager(context),

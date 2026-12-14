@@ -38,6 +38,7 @@ import com.example.icecore.DownloadProgress
 import com.example.icecore.GraphicsBackend
 import com.example.icecore.GraphicsProfile
 import com.example.icecore.IceCoreEngine
+import com.example.icecore.IceCoreSessionHost
 import com.example.icecore.JavaRuntimeInfo
 import com.example.icecore.LaunchPlan
 import com.example.icecore.MinecraftVersionEntry
@@ -47,6 +48,7 @@ import com.example.icecore.ModrinthProjectType
 import com.example.icecore.ModrinthVersionInfo
 import com.example.icecore.PerformanceProfile
 import com.example.icecore.ProcessSessionState
+import com.example.icecore.RuntimeDownloadProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -217,11 +219,15 @@ class IceLauncherViewModel(
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
-    val touchInputBridge = TouchInputBridge()
+    val touchInputBridge = IceCoreSessionHost.touchInputBridge
     private val _showInGameControlsOverlay = MutableStateFlow(false)
     val showInGameControlsOverlay: StateFlow<Boolean> = _showInGameControlsOverlay.asStateFlow()
 
+    private val _runtimeDownloadProgress = MutableStateFlow<RuntimeDownloadProgress?>(null)
+    val runtimeDownloadProgress: StateFlow<RuntimeDownloadProgress?> = _runtimeDownloadProgress.asStateFlow()
+
     private var downloadJob: Job? = null
+    private var runtimeDownloadJob: Job? = null
 
     init {
         loadMojangVersions(includeSnapshots = true, includeHistorical = true)
@@ -623,6 +629,15 @@ class IceLauncherViewModel(
         viewModelScope.launch {
             val freshAccount = ensureFreshAccountForLaunch()
             val plan = buildPlanFor(instance, profile, freshAccount)
+            IceCoreSessionHost.updateActiveLaunchPlan(plan)
+            val layouts = (controlLayouts.value as? UiState.Success)?.data.orEmpty()
+            val selectedLayout = layouts.firstOrNull { it.id == instance.controlLayoutId } ?: layouts.firstOrNull()
+            val buttons = if (selectedLayout != null) {
+                TouchControlCodec.decodeButtons(selectedLayout.buttonsJson)
+            } else {
+                TouchControlCodec.presetButtons(ControlPreset.DEFAULT, leftHanded = false)
+            }
+            IceCoreSessionHost.updateOverlayButtons(buttons)
             repository.saveGameInstance(instance.copy(lastPlayedAt = System.currentTimeMillis()))
             iceCore.launchInstance(plan, viewModelScope)
         }
@@ -711,6 +726,41 @@ class IceLauncherViewModel(
                     _bannerMessage.value = "Runtime import failed: ${it.localizedMessage}"
                 }
         }
+    }
+
+    fun downloadJavaRuntime(majorVersion: Int) {
+        runtimeDownloadJob?.cancel()
+        runtimeDownloadJob = viewModelScope.launch {
+            _runtimeDownloadProgress.value = RuntimeDownloadProgress(
+                majorVersion = majorVersion,
+                stage = "Preparing OpenJDK $majorVersion download",
+                bytesDownloaded = 0L,
+                totalBytes = 0L
+            )
+            val result = try {
+                iceCore.javaRuntimeManager.downloadRuntimeForMajor(majorVersion) { progress ->
+                    _runtimeDownloadProgress.value = progress
+                }
+            } catch (ce: CancellationException) {
+                _runtimeDownloadProgress.value = null
+                throw ce
+            }
+            _runtimeDownloadProgress.value = null
+            result.onSuccess { info ->
+                _javaRuntimes.value = iceCore.javaRuntimeManager.inspectRuntimes(runLiveExecCheck = true)
+                _bannerMessage.value = "OpenJDK $majorVersion ready: ${info.sourceNote}"
+            }.onFailure { err ->
+                _bannerMessage.value = "OpenJDK $majorVersion download failed: ${err.localizedMessage}"
+            }
+        }
+    }
+
+    fun cancelJavaRuntimeDownload() {
+        runtimeDownloadJob?.cancel()
+        runtimeDownloadJob = null
+        iceCore.javaRuntimeManager.cancelRuntimeDownload()
+        _runtimeDownloadProgress.value = null
+        _bannerMessage.value = "OpenJDK runtime download cancelled"
     }
 
     fun removeJavaRuntime(majorVersion: Int) {

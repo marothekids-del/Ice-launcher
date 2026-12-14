@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -128,6 +129,7 @@ fun SettingsScreen(
     val instancesState by viewModel.instances.collectAsStateWithLifecycle()
     val activeAccount by viewModel.activeAccount.collectAsStateWithLifecycle()
     val runtimes by viewModel.javaRuntimes.collectAsStateWithLifecycle()
+    val runtimeDownloadProgress by viewModel.runtimeDownloadProgress.collectAsStateWithLifecycle()
     val hardware by viewModel.hardwareSnapshot.collectAsStateWithLifecycle()
 
     val userProfile = (profileState as? UiState.Success)?.data
@@ -738,19 +740,19 @@ fun SettingsScreen(
 
         // 5. RENDERER Expandable Selector
         item {
-            val effectiveBackend = if (globalBackend == GraphicsBackend.AUTO) {
+            val evalRec = remember(globalBackend, activeInstance?.minecraftVersion, activeInstance?.graphicsProfile, hardware) {
                 viewModel.iceCore.graphicsEngine.evaluate(
                     hardware = hardware,
-                    requestedBackend = GraphicsBackend.AUTO,
-                    requestedProfile = GraphicsProfile.BALANCED,
+                    requestedBackend = globalBackend,
+                    requestedProfile = GraphicsProfile.fromString(activeInstance?.graphicsProfile ?: "BALANCED"),
                     minecraftVersion = activeInstance?.minecraftVersion ?: "1.21.4",
                     hasSodiumOrIris = false,
                     context = context
-                ).recommendedBackend
-            } else globalBackend
-            val (nativeSoReady, nativeSoPath, expectedLibs) = remember(effectiveBackend) {
-                viewModel.iceCore.graphicsEngine.probeRendererLibraries(context, effectiveBackend)
+                )
             }
+            val nativeSoReady = evalRec.isNativeLibAvailable
+            val nativeSoPath = evalRec.detectedNativeLibPath
+            val expectedLibs = evalRec.requiredLibraryNames
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "GRAPHICS RENDERER",
@@ -793,19 +795,36 @@ fun SettingsScreen(
                                     )
                                 }
                                 Text(
-                                    text = if (nativeSoReady) {
-                                        "Loaded: ${nativeSoPath?.substringAfterLast('/') ?: ""} · GLES ${hardware.glesMajorMinor.first}.${hardware.glesMajorMinor.second}"
-                                    } else {
-                                        "Requires ${expectedLibs.joinToString(" / ")} · GLES ${hardware.glesMajorMinor.first}.${hardware.glesMajorMinor.second} · ${if (hardware.vulkanSupported) "Vulkan supported" else "GLES only"}"
+                                    text = buildString {
+                                        if (nativeSoReady) {
+                                            append("Loaded: ${nativeSoPath?.substringAfterLast('/') ?: ""} · GLES ${hardware.glesMajorMinor.first}.${hardware.glesMajorMinor.second}")
+                                        } else {
+                                            append("Requires ${expectedLibs.joinToString(" / ")} · GLES ${hardware.glesMajorMinor.first}.${hardware.glesMajorMinor.second} · ${if (hardware.vulkanSupported) "Vulkan supported" else "GLES only"}")
+                                        }
+                                        evalRec.gl4esCompatibility?.let { tier ->
+                                            append(" · GL4ES: ${tier.displayName}")
+                                        }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = IceTextSecondary
+                                    color = when (evalRec.gl4esCompatibility) {
+                                        com.example.icecore.Gl4esCompatibilityTier.UNSUPPORTED -> IceCrimson
+                                        com.example.icecore.Gl4esCompatibilityTier.CONDITIONAL -> IceAmber
+                                        else -> IceTextSecondary
+                                    }
                                 )
                             }
                             Icon(
                                 imageVector = if (rendererExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = "Toggle renderer options",
                                 tint = IceTextSecondary
+                            )
+                        }
+                        if (!evalRec.gl4esCompatibilityNote.isNullOrBlank()) {
+                            Text(
+                                text = evalRec.gl4esCompatibilityNote!!,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (evalRec.gl4esCompatibility == com.example.icecore.Gl4esCompatibilityTier.UNSUPPORTED) IceCrimson else IceAmber,
+                                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
                             )
                         }
 
@@ -964,7 +983,7 @@ fun SettingsScreen(
                                 }
                                 Text(
                                     text = selectedRuntime?.sourceNote
-                                        ?: "Import a compatible ${hardware.primaryAbi} OpenJDK $selectedJavaTarget .zip / .tar.gz build",
+                                        ?: "Download or import a compatible ${hardware.primaryAbi} OpenJDK $selectedJavaTarget (.tar.xz / .tar.gz / .zip)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = IceTextSecondary
                                 )
@@ -977,6 +996,56 @@ fun SettingsScreen(
                                     .clickable { viewModel.refreshHardware() }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
+                        }
+
+                        if (runtimeDownloadProgress != null) {
+                            val rdp = runtimeDownloadProgress!!
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(IceSurfaceElevated)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "OpenJDK ${rdp.majorVersion} · ${rdp.stage}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = IceCyan,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Cancel",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = IceCrimson,
+                                        modifier = Modifier
+                                            .clickable { viewModel.cancelJavaRuntimeDownload() }
+                                            .padding(start = 8.dp)
+                                            .testTag("cancel_java_download_button")
+                                    )
+                                }
+                                if (rdp.totalBytes > 0L) {
+                                    LinearProgressIndicator(
+                                        progress = { rdp.fraction },
+                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                        color = IceCyan,
+                                        trackColor = IceOutline
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                        color = IceCyan,
+                                        trackColor = IceOutline
+                                    )
+                                }
+                            }
                         }
 
                         if (activeInstance != null) {
@@ -1031,7 +1100,7 @@ fun SettingsScreen(
                                             .background(IceSurfaceElevated)
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Row(
@@ -1057,6 +1126,28 @@ fun SettingsScreen(
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                        }
+                                        val isDownloadingThis = runtimeDownloadProgress?.majorVersion == rt.majorVersion
+                                        if (!rt.integrityVerified) {
+                                            Button(
+                                                onClick = { viewModel.downloadJavaRuntime(rt.majorVersion) },
+                                                enabled = runtimeDownloadProgress == null,
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = IceCyan,
+                                                    contentColor = IceOnAccent
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier
+                                                    .height(34.dp)
+                                                    .testTag("download_java_${rt.majorVersion}_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (isDownloadingThis) "..." else "Download",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                                )
+                                            }
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -1176,13 +1267,13 @@ fun SettingsScreen(
             }
         }
 
-        // 10. Engine Attributions
+        // 10. Engine Attributions & GPL-3.0-only Notice
         item {
             IcePanelCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Engine & Open-Source Attributions", style = MaterialTheme.typography.titleSmall, color = IceCyan)
+                    Text("Engine License & Open-Source Attributions", style = MaterialTheme.typography.titleSmall, color = IceCyan)
                     Text(
-                        text = "${IceCoreEngine.ENGINE_NAME} ${IceCoreEngine.ENGINE_VERSION} incorporates architectural research and attribution for MojoLauncher, Fold Craft Launcher, PojavLauncher, Amethyst-Android, HMCL, ZalithLauncher2, MobileGlues (LGPL-2.1), GL4ES (MIT), Mesa/Zink (MIT), ANGLE (BSD-3-Clause), and VirGL (MIT).",
+                        text = "${IceCoreEngine.ENGINE_NAME} ${IceCoreEngine.ENGINE_VERSION} (GPL-3.0-only) builds on PojavLauncher (android-openjdk-build-multiarch / jre_lwjgl3glfw, GPL-3.0), Millida Launcher Mobile (GPL-3.0-only bridge/runtime architecture), OpenJDK (GPLv2+CE), GL4ES (MIT), MobileGlues (LGPL-2.1), Mesa/Zink (MIT), ANGLE (BSD-3-Clause), VirGL (MIT), and Tukaani XZ (0BSD). See LICENSE and ICE_THIRD_PARTY_LICENSES.md.",
                         style = MaterialTheme.typography.bodySmall,
                         color = IceTextSecondary
                     )

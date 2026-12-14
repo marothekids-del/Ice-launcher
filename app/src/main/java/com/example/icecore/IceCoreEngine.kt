@@ -113,7 +113,7 @@ class IceCoreEngine(private val context: Context) {
         val warnings = mutableListOf<String>()
 
         if (!runtimeCheck.installed) {
-            blockers.add("OpenJDK $requestedJavaVersion (${hardware.primaryAbi}) is not installed in ICE Runtimes. Import a compatible archive in Settings > Java Runtimes.")
+            blockers.add("OpenJDK $requestedJavaVersion (${hardware.primaryAbi}) is not installed in ICE Runtimes. Download or import a compatible archive in Settings > Java Runtimes.")
         } else if (!runtimeCheck.integrityVerified) {
             blockers.add(runtimeCheck.detail)
         }
@@ -132,6 +132,15 @@ class IceCoreEngine(private val context: Context) {
                 blockers.add("Missing asset index or ${launchMeta.missingAssetObjects} asset object(s) in assets/objects. Run Repair/Install.")
             }
             launchMeta.loaderStatusNote?.let { warnings.add(it) }
+        }
+
+        if (gfxRec.recommendedBackend == GraphicsBackend.GL4ES &&
+            gfxRec.gl4esCompatibility == Gl4esCompatibilityTier.UNSUPPORTED
+        ) {
+            blockers.add(
+                gfxRec.gl4esCompatibilityNote
+                    ?: "GL4ES is not compatible with Minecraft $minecraftVersion. Switch renderer to MobileGlues or Zink+Turnip."
+            )
         }
 
         if (!gfxRec.isNativeLibAvailable && gfxRec.requiredLibraryNames.isNotEmpty()) {

@@ -317,4 +317,30 @@ class IceCoreUnitTests {
         assertNotNull(rec.compatibilityWarning)
         assertTrue(rec.compatibilityWarning!!.contains("libmobileglues.so"))
     }
+
+    @Test
+    fun gl4esCompatibilityMatrix_evaluatesAllVersionTiersAndSodium() {
+        val engine = GraphicsBackendEngine()
+        val hw = adrenoHardware()
+
+        val tier112 = engine.evaluate(hw, GraphicsBackend.GL4ES, GraphicsProfile.BALANCED, "1.12.2", false)
+        assertEquals(com.example.icecore.Gl4esCompatibilityTier.COMPATIBLE, tier112.gl4esCompatibility)
+        assertEquals("21", tier112.envVars["LIBGL_GL"])
+
+        val tier116 = engine.evaluate(hw, GraphicsBackend.GL4ES, GraphicsProfile.BALANCED, "1.16.5", false)
+        assertEquals(com.example.icecore.Gl4esCompatibilityTier.COMPATIBLE, tier116.gl4esCompatibility)
+        assertEquals("30", tier116.envVars["LIBGL_GL"])
+
+        val tier119 = engine.evaluate(hw, GraphicsBackend.GL4ES, GraphicsProfile.BALANCED, "1.19.4", false)
+        assertEquals(com.example.icecore.Gl4esCompatibilityTier.CONDITIONAL, tier119.gl4esCompatibility)
+        assertEquals("32", tier119.envVars["LIBGL_GL"])
+        assertEquals("1", tier119.envVars["LIBGL_NOERROR"])
+
+        val tier121 = engine.evaluate(hw, GraphicsBackend.GL4ES, GraphicsProfile.BALANCED, "1.21.4", false)
+        assertEquals(com.example.icecore.Gl4esCompatibilityTier.UNSUPPORTED, tier121.gl4esCompatibility)
+        assertNotNull(tier121.gl4esCompatibilityNote)
+
+        val sodiumOnLegacy = engine.evaluate(hw, GraphicsBackend.GL4ES, GraphicsProfile.BALANCED, "1.16.5", true)
+        assertEquals(com.example.icecore.Gl4esCompatibilityTier.UNSUPPORTED, sodiumOnLegacy.gl4esCompatibility)
+    }
 }

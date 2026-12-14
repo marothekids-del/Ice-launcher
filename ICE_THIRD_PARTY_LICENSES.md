@@ -12,22 +12,23 @@ ICE Launcher and ICE Core are implemented in clean-room Kotlin and Jetpack Compo
 | **OkHttp / Retrofit / Moshi** | Apache License 2.0 | Mojang Piston Meta, Modrinth API, Microsoft OAuth HTTP clients |
 | **Kotlin Coroutines & Kotlin Stdlib** | Apache License 2.0 | Asynchronous I/O, streaming, and process lifecycle |
 | **Coil Compose** | Apache License 2.0 | Mod & asset icon loading |
+| **Tukaani XZ for Java (`org.tukaani:xz`)** | 0BSD / Public Domain | Pure-Java `.tar.xz` decompression for OpenJDK ARM64 runtimes |
 | **Space Grotesk / Inter / JetBrains Mono Fonts** | SIL Open Font License 1.1 | Bundled typography in `res/font/` |
 
-## 2. Open-Source Launcher & Graphics Reference Projects Studied
-*(No GPL/LGPL source files are copied verbatim into the ICE Launcher APK; license boundaries are strictly respected.)*
+## 2. Open-Source Launcher, Bridge & Graphics Components
 
-| Project | Repository | License | License Notes & Redistribution Boundaries |
+| Project | Repository | License | License Impact & Integration Boundary |
 |---|---|---|---|
-| **MojoLauncher** | `https://github.com/MojoLauncher/MojoLauncher` | **LGPL-3.0** | Derivative of PojavLauncher; bundles MIT/BSD/GPLv2+CPE runtime libraries. Any direct source reuse triggers LGPL-3.0 obligations. |
-| **Fold Craft Launcher (FCL)** | `https://github.com/FCL-Team/FoldCraftLauncher` | **GPL-3.0** | Copyleft license; any derivative incorporating FCL source code must be distributed under GPL-3.0. |
-| **PojavLauncher** | `https://github.com/PojavLauncherTeam/PojavLauncher` | **LGPL-3.0** | Original mobile JVM/LWJGL launcher architecture; LGPL-3.0 + component licenses. |
-| **Amethyst-Android** | `https://github.com/AngelAuraMC/Amethyst-Android` | **LGPL-3.0** | Community continuation of PojavLauncher; LGPL-3.0. |
-| **ZalithLauncher2** | `https://github.com/ZalithLauncher/ZalithLauncher2` | **GPL-3.0 (with Section 7(c) terms)** | Strict naming/branding restriction under GPLv3 Section 7(c); prohibits reusing name/marks. |
-| **HMCL** | `https://github.com/HMCL-dev/HMCL` | **GPL-3.0 (with additional terms)** | Desktop launcher core architecture reference. |
-| **MobileGlues** | `https://github.com/MobileGL-Dev/MobileGlues` | **LGPL-2.1** | OpenGL-over-GLES 3.2 translation layer; depends on SPIRV-Cross (Apache 2.0), glslang, FSR (MIT). |
-| **GL4ES** | `https://github.com/ptitSeb/gl4es` | **MIT** | OpenGL 1.x/2.x -> GLES translator. |
-| **Mesa 3D / Zink / Turnip** | `https://gitlab.freedesktop.org/mesa/mesa` | **MIT** | OpenGL-over-Vulkan (Zink) & Adreno Vulkan driver (Turnip). |
-| **ANGLE** | `https://chromium.googlesource.com/angle/angle` | **BSD-3-Clause** | OpenGL ES -> Vulkan/Metal/D3D translation engine. |
-| **LWJGL 3** | `https://github.com/LWJGL/lwjgl3` | **BSD-3-Clause** | Desktop Java graphics/audio/input native bindings. |
-| **OpenJDK** | `https://openjdk.org/` | **GPL-2.0 with Classpath Exception** | Java Virtual Machine runtime specification. |
+| **Millida Launcher Mobile** | `https://github.com/millida/launcher-mobile` | **GPL-3.0-only** | Architectural reference & bridge/runtime structure; imposes **GPL-3.0-only** source distribution obligations upon derived APKs. Millida trademarks/branding excluded. |
+| **PojavLauncher & `jre_lwjgl3glfw`** | `https://github.com/PojavLauncherTeam/PojavLauncher` | **GPL-3.0** + **zlib** (`GLFW`) + **BSD-3-Clause** (`LWJGL`) | Mobile OpenJDK lifecycle, `CallbackBridge` input/window design, and `glfw_stub` compatibility architecture. |
+| **Pojav Android OpenJDK Builds** | `https://github.com/PojavLauncherTeam/android-openjdk-build-multiarch` | **GPL-2.0-only with Classpath Exception** | On-demand ARM64 JRE 8/17/21 `.tar.xz` runtime archives downloaded per version requirements (`filesDir/ice_runtimes/`), never bundled inside the APK. |
+| **GL4ES** | `https://github.com/ptitSeb/gl4es` | **MIT License** | Primary Phase 1 OpenGL-to-GLES translator (compatible with GPL-3.0; version compatibility matrix enforced). |
+| **FlameLauncher-Android / SDL3** | `https://github.com/FlameLaunchers` | **AGPL-3.0** *(FlameLauncher-SDL3 not publicly found)* | **Explicitly excluded** to avoid AGPL-3.0 network-copyleft propagation. |
+| **MojoLauncher / FCL / Amethyst / Zalith2 / HMCL** | Upstream GitHub repositories | **LGPL-3.0 / GPL-3.0** | Compatibility & architecture research attributions only; Zalith2 Section 7(c) branding marks avoided. |
+| **MobileGlues / Mesa Zink / Turnip / ANGLE** | Upstream open-source projects | **LGPL-2.1 / MIT / BSD-3-Clause** | Optional graphics backend specifications evaluated in `GraphicsBackendEngine`. |
+
+## 3. GPL-3.0 Distribution Obligations Summary
+1. Whenever compiled binaries (APK) incorporating GPL-3.0-only components are distributed, the full corresponding source code of ICE Launcher and its modifications must be provided under **GPL-3.0-only**.
+2. All upstream copyright notices and license texts (`MIT`, `BSD-3-Clause`, `zlib`, `Apache-2.0`, `GPLv2+CE`) must remain intact in `LICENSE` and `ICE_THIRD_PARTY_LICENSES.md`.
+3. Runtime `.tar.xz` / `.so` downloads are verified by hash/ELF checks and target direct sideload / GitHub Releases distribution; Google Play Store builds must bundle native binaries cleanly inside `jniLibs/arm64-v8a/` without runtime Dynamic Code Loading.
+

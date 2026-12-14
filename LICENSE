@@ -1,0 +1,23 @@
+GNU GENERAL PUBLIC LICENSE
+Version 3, 29 June 2007
+
+ICE Launcher is distributed under the terms of the GNU General Public License
+version 3.0 only (GPL-3.0-only) to maintain license compatibility with referenced
+and integrated Android Minecraft Java Edition launcher architectures (including
+millida/launcher-mobile and PojavLauncher).
+
+Copyright (C) 2026 ICE Launcher Contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, version 3 of the License only.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+Full license text: https://www.gnu.org/licenses/gpl-3.0.txt
+See ICE_THIRD_PARTY_LICENSES.md for component-by-component attributions and
+license notices (OpenJDK GPLv2+CE, GL4ES MIT, LWJGL3 BSD-3-Clause, GLFW zlib,
+Tukaani XZ 0BSD).

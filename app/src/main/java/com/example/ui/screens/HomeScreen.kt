@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,11 +102,13 @@ fun HomeScreen(
     onOpenFileManager: () -> Unit,
     onOpenDiagnostics: (String?) -> Unit
 ) {
+    val context = LocalContext.current
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val instancesState by viewModel.instances.collectAsStateWithLifecycle()
     val hardware by viewModel.hardwareSnapshot.collectAsStateWithLifecycle()
     val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
     val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
+    val runtimeDownloadProgress by viewModel.runtimeDownloadProgress.collectAsStateWithLifecycle()
     val mojangVersionsState by viewModel.mojangVersions.collectAsStateWithLifecycle()
     val installedMods by viewModel.installedMods.collectAsStateWithLifecycle()
     val localWorlds by viewModel.localWorlds.collectAsStateWithLifecycle()
@@ -160,6 +165,19 @@ fun HomeScreen(
         }
     }
 
+    val openGameViewport: () -> Unit = {
+        val intent = Intent(context, com.example.ui.game.GameSurfaceActivity::class.java).apply {
+            putExtra(com.example.ui.game.GameSurfaceActivity.EXTRA_BACKEND_NAME, effBackend.name)
+        }
+        context.startActivity(intent)
+    }
+
+    LaunchedEffect(sessionState) {
+        if (sessionState is ProcessSessionState.Running) {
+            openGameViewport()
+        }
+    }
+
     ProcessSessionConsoleSheet(
         sessionState = sessionState,
         onTerminate = { viewModel.iceCore.terminateActiveProcess() },
@@ -170,6 +188,7 @@ fun HomeScreen(
         },
         onRestart = { viewModel.restartActiveSession() },
         onOpenSettings = onOpenSettings,
+        onOpenGameSurface = openGameViewport,
         showControlsOverlay = showControlsOverlay,
         onToggleControlsOverlay = { viewModel.setInGameControlsOverlayVisible(!showControlsOverlay) },
         controlsOverlayButtons = overlayButtons,
@@ -345,6 +364,8 @@ fun HomeScreen(
                     }
 
                     if (launchPlan != null && launchPlan.preflightBlockers.isNotEmpty()) {
+                        val activeJavaTarget = activeInstance?.javaVersion?.toInt() ?: 21
+                        val missingActiveJava = javaRuntimes.firstOrNull { it.majorVersion == activeJavaTarget }?.integrityVerified != true
                         Surface(
                             color = IceAmberContainer,
                             shape = RoundedCornerShape(12.dp),
@@ -353,14 +374,58 @@ fun HomeScreen(
                         ) {
                             Column(
                                 modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = IceAmber, modifier = Modifier.size(15.dp))
-                                    Text("Pre-Flight Notice", style = MaterialTheme.typography.labelMedium, color = IceAmber)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = IceAmber, modifier = Modifier.size(15.dp))
+                                        Text("Pre-Flight Notice", style = MaterialTheme.typography.labelMedium, color = IceAmber)
+                                    }
+                                    if (missingActiveJava && runtimeDownloadProgress == null) {
+                                        Surface(
+                                            onClick = { viewModel.downloadJavaRuntime(activeJavaTarget) },
+                                            color = IceCyan.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.55f)),
+                                            modifier = Modifier.testTag("home_download_java_button")
+                                        ) {
+                                            Text(
+                                                text = "Download OpenJDK $activeJavaTarget",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = IceCyan,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (runtimeDownloadProgress != null) {
+                                    val rdp = runtimeDownloadProgress!!
+                                    Text(
+                                        text = "OpenJDK ${rdp.majorVersion}: ${rdp.stage}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = IceCyan
+                                    )
+                                    if (rdp.totalBytes > 0L) {
+                                        LinearProgressIndicator(
+                                            progress = { rdp.fraction },
+                                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                                            color = IceCyan,
+                                            trackColor = IceOutline
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                                            color = IceCyan,
+                                            trackColor = IceOutline
+                                        )
+                                    }
                                 }
                                 launchPlan.preflightBlockers.forEach { blocker ->
                                     Text("• $blocker", style = MaterialTheme.typography.bodySmall, color = IceTextPrimary)
@@ -551,6 +616,20 @@ fun HomeScreen(
                         }
                     }
                 }
+
+                DarkActionPill(
+                    text = "Viewport",
+                    icon = Icons.Rounded.Tv,
+                    onClick = openGameViewport,
+                    modifier = Modifier.testTag("quick_game_viewport")
+                )
+
+                DarkActionPill(
+                    text = "Viewport",
+                    icon = Icons.Rounded.Tv,
+                    onClick = openGameViewport,
+                    modifier = Modifier.testTag("quick_game_viewport")
+                )
 
                 DarkActionPill(
                     text = "Worlds",

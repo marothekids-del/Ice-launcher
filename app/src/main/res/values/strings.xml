@@ -17,4 +17,5 @@
     <string name="wakelock_notif_title">ICE Launcher Running</string>
     <string name="wakelock_notif_text">WakeLock active — tap Exit to close app</string>
     <string name="wakelock_action_exit">Exit</string>
+    <string name="title_game_viewport">Minecraft Viewport</string>
 </resources>

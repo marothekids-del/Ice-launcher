@@ -70,8 +70,12 @@ class GraphicsBackendEngine {
 
         val effectiveBackend = if (requestedBackend == GraphicsBackend.AUTO) autoBackend else requestedBackend
 
+        val gl4esEval = if (effectiveBackend == GraphicsBackend.GL4ES) {
+            evaluateGl4esCompatibility(minecraftVersion, hasSodiumOrIris)
+        } else null
+
         val (nativeAvailable, detectedPath, expectedLibs) = probeRendererLibraries(context, effectiveBackend)
-        val gpuWarning = buildWarning(hardware, effectiveBackend, isLegacyMc, hasSodiumOrIris, gles32Plus)
+        val gpuWarning = buildWarning(hardware, effectiveBackend, isLegacyMc, hasSodiumOrIris, gles32Plus, gl4esEval)
         val libWarning = if (!nativeAvailable && expectedLibs.isNotEmpty()) {
             "Native translation library (${expectedLibs.joinToString(" or ")}) is not bundled in this APK or ice_renderers/."
         } else null
@@ -89,7 +93,7 @@ class GraphicsBackendEngine {
             GraphicsBackend.MOBILEGLUES ->
                 "MobileGlues selected for ${hardware.gpuRenderer} (${hardware.glesVersion}) — best Sodium/Iris and modern MC 1.17+ compatibility."
             GraphicsBackend.GL4ES ->
-                "GL4ES selected for minimal overhead on ${if (isLegacyMc) "legacy MC $minecraftVersion" else "OpenGL ES 2.0/3.0"}."
+                "GL4ES (${gl4esEval?.first?.displayName ?: "Checked"}) for MC $minecraftVersion on ${hardware.glesVersion}."
             GraphicsBackend.ZINK_TURNIP ->
                 "Zink + Turnip selected for Qualcomm Adreno (${hardware.vulkanVersionLabel}) desktop GL-over-Vulkan throughput."
             GraphicsBackend.ANGLE ->
@@ -99,7 +103,14 @@ class GraphicsBackendEngine {
             GraphicsBackend.AUTO -> ""
         }
 
-        val envVars = buildEnvironmentVariables(effectiveBackend, hardware, recommendedScale, detectedPath, context)
+        val envVars = buildEnvironmentVariables(
+            backend = effectiveBackend,
+            hardware = hardware,
+            minecraftVersion = minecraftVersion,
+            scalePercent = recommendedScale,
+            detectedNativeLibPath = detectedPath,
+            context = context
+        )
 
         return GraphicsRecommendation(
             recommendedBackend = effectiveBackend,
@@ -110,8 +121,51 @@ class GraphicsBackendEngine {
             envVars = envVars,
             isNativeLibAvailable = nativeAvailable,
             detectedNativeLibPath = detectedPath,
-            requiredLibraryNames = expectedLibs
+            requiredLibraryNames = expectedLibs,
+            gl4esCompatibility = gl4esEval?.first,
+            gl4esCompatibilityNote = gl4esEval?.second
         )
+    }
+
+    /**
+     * Explicit GL4ES compatibility matrix across Minecraft versions:
+     * - 1.7.10–1.12.2: Full COMPATIBLE (OpenGL 2.1 fixed/light shaders, unless Sodium/Iris installed)
+     * - 1.13–1.16.5: COMPATIBLE (OpenGL 2.1/3.0, unless Sodium/Iris installed)
+     * - 1.17–1.20.4: CONDITIONAL (requires OpenGL 3.2 Core profile patches; FBO/shader artifacts likely)
+     * - 1.20.5+ / 25.x+ or Sodium/Iris: UNSUPPORTED on standard GL4ES (use MobileGlues or Zink+Turnip)
+     */
+    fun evaluateGl4esCompatibility(
+        minecraftVersion: String,
+        hasSodiumOrIris: Boolean
+    ): Pair<Gl4esCompatibilityTier, String> {
+        if (hasSodiumOrIris) {
+            return Gl4esCompatibilityTier.UNSUPPORTED to
+                "GL4ES does not support Sodium/Iris OpenGL 3.3+ shaders (causes black screens or Mixin crashes). Switch to MobileGlues."
+        }
+        val (major, minor, patch) = parseMcVersionTuple(minecraftVersion)
+        return when {
+            major >= 25 || (major == 1 && (minor > 20 || (minor == 20 && patch >= 5))) ->
+                Gl4esCompatibilityTier.UNSUPPORTED to
+                    "Minecraft $minecraftVersion requires OpenGL 3.2/3.3+ core shaders incompatible with standard GL4ES (select MobileGlues or Zink+Turnip)."
+            major == 1 && minor in 17..20 ->
+                Gl4esCompatibilityTier.CONDITIONAL to
+                    "Minecraft $minecraftVersion uses OpenGL 3.2 Core; GL4ES support is conditional and may exhibit black textures or shader errors."
+            major == 1 && minor in 13..16 ->
+                Gl4esCompatibilityTier.COMPATIBLE to
+                    "Minecraft $minecraftVersion (1.13–1.16.5) is compatible with GL4ES (LIBGL_GL=30 / GLES 3)."
+            else ->
+                Gl4esCompatibilityTier.COMPATIBLE to
+                    "Minecraft $minecraftVersion (<= 1.12.2) uses OpenGL 1.x/2.1 and is fully compatible with GL4ES (MIT)."
+        }
+    }
+
+    private fun parseMcVersionTuple(version: String): Triple<Int, Int, Int> {
+        val clean = version.trim().substringBefore("-")
+        val parts = clean.split(".")
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: 1
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        return Triple(major, minor, patch)
     }
 
     private fun buildWarning(
@@ -119,15 +173,16 @@ class GraphicsBackendEngine {
         backend: GraphicsBackend,
         isLegacyMc: Boolean,
         hasSodiumOrIris: Boolean,
-        gles32Plus: Boolean
+        gles32Plus: Boolean,
+        gl4esEval: Pair<Gl4esCompatibilityTier, String>?
     ): String? {
         return when {
             backend == GraphicsBackend.ZINK_TURNIP && hardware.gpuVendor != GpuVendor.ADRENO ->
                 "Warning: Turnip Vulkan drivers only support Qualcomm Adreno GPUs. On ${hardware.gpuRenderer}, switch to MobileGlues to avoid initialization crashes."
             backend == GraphicsBackend.ZINK_TURNIP && !hardware.vulkanSupported ->
                 "Warning: Hardware Vulkan support was not detected on this device. Zink + Turnip may fail to initialize."
-            backend == GraphicsBackend.GL4ES && hasSodiumOrIris ->
-                "Warning: GL4ES does not support modern Sodium/Iris OpenGL 3.3+ shaders. Switch to MobileGlues to prevent black screens or mixin crashes."
+            backend == GraphicsBackend.GL4ES && gl4esEval != null && gl4esEval.first != Gl4esCompatibilityTier.COMPATIBLE ->
+                "Warning: ${gl4esEval.second}"
             backend == GraphicsBackend.MOBILEGLUES && !gles32Plus ->
                 "Warning: MobileGlues recommends OpenGL ES 3.2+. Detected ${hardware.glesVersion}; some shaders may fail."
             backend == GraphicsBackend.MOBILEGLUES && isLegacyMc ->
@@ -139,6 +194,7 @@ class GraphicsBackendEngine {
     private fun buildEnvironmentVariables(
         backend: GraphicsBackend,
         hardware: DeviceHardwareSnapshot,
+        minecraftVersion: String,
         scalePercent: Int,
         detectedNativeLibPath: String?,
         context: Context?
@@ -166,9 +222,19 @@ class GraphicsBackendEngine {
                 vars["MESA_GLSL_CACHE_DISABLE"] = "false"
             }
             GraphicsBackend.GL4ES -> {
+                val (major, minor, _) = parseMcVersionTuple(minecraftVersion)
+                val targetGl = when {
+                    major == 1 && minor <= 12 -> "21"
+                    major == 1 && minor <= 16 -> "30"
+                    else -> "32"
+                }
                 vars["LIBGL_ES"] = if (hardware.glesMajorMinor.first >= 3) "3" else "2"
+                vars["LIBGL_GL"] = targetGl
                 vars["LIBGL_MIPMAP"] = "3"
                 vars["LIBGL_BATCH"] = "1"
+                if (targetGl == "32") {
+                    vars["LIBGL_NOERROR"] = "1"
+                }
             }
             GraphicsBackend.ZINK_TURNIP -> {
                 vars["GALLIUM_DRIVER"] = "zink"

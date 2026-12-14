@@ -521,6 +521,7 @@ fun ProcessSessionConsoleSheet(
     onRestart: (() -> Unit)? = null,
     onImportJavaRuntime: ((Int) -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenGameSurface: (() -> Unit)? = null,
     showControlsOverlay: Boolean = false,
     onToggleControlsOverlay: (() -> Unit)? = null,
     controlsOverlayButtons: List<TouchButtonConfig> = emptyList(),
@@ -622,17 +623,31 @@ fun ProcessSessionConsoleSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Button(
-                                onClick = onTerminate,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = IceCrimsonContainer,
-                                    contentColor = IceCrimson
-                                ),
-                                modifier = Modifier.testTag("terminate_process_button")
-                            ) {
-                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Stop")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (onOpenGameSurface != null) {
+                                    Button(
+                                        onClick = onOpenGameSurface,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = IceCyan,
+                                            contentColor = IceOnAccent
+                                        ),
+                                        modifier = Modifier.testTag("open_game_surface_button")
+                                    ) {
+                                        Text("Viewport")
+                                    }
+                                }
+                                Button(
+                                    onClick = onTerminate,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = IceCrimsonContainer,
+                                        contentColor = IceCrimson
+                                    ),
+                                    modifier = Modifier.testTag("terminate_process_button")
+                                ) {
+                                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Stop")
+                                }
                             }
                         }
                         if (showControlsOverlay && controlsOverlayButtons.isNotEmpty() && touchInputBridge != null) {

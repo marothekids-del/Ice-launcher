@@ -229,4 +229,95 @@ class IceCoreRobolectricTests {
             rendererDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun javaRuntime_extractsTarXzArchiveWithArm64ElfAndRelease() {
+        val outDir = File(context.cacheDir, "test_xz_extract_${System.nanoTime()}").apply { mkdirs() }
+        try {
+            fun arm64ElfBytes(): ByteArray = ByteArray(64).apply {
+                this[0] = 0x7F
+                this[1] = 'E'.code.toByte()
+                this[2] = 'L'.code.toByte()
+                this[3] = 'F'.code.toByte()
+                this[4] = 2
+                this[5] = 1
+                this[18] = 0xB7.toByte()
+            }
+
+            fun writeTarEntry(out: java.io.OutputStream, name: String, data: ByteArray) {
+                val hdr = ByteArray(512)
+                val nameBytes = name.toByteArray(Charsets.UTF_8)
+                System.arraycopy(nameBytes, 0, hdr, 0, minOf(nameBytes.size, 100))
+                System.arraycopy("0000755\u0000".toByteArray(), 0, hdr, 100, 8)
+                System.arraycopy("0000000\u0000".toByteArray(), 0, hdr, 108, 8)
+                System.arraycopy("0000000\u0000".toByteArray(), 0, hdr, 116, 8)
+                val sizeStr = "%011o\u0000".format(data.size)
+                System.arraycopy(sizeStr.toByteArray(Charsets.US_ASCII), 0, hdr, 124, 12)
+                System.arraycopy("00000000000\u0000".toByteArray(), 0, hdr, 136, 12)
+                for (i in 148 until 156) hdr[i] = ' '.code.toByte()
+                hdr[156] = '0'.code.toByte()
+                System.arraycopy("ustar\u000000".toByteArray(Charsets.US_ASCII), 0, hdr, 257, 8)
+                val sum = hdr.sumOf { it.toInt() and 0xFF }
+                val sumStr = "%06o\u0000 ".format(sum)
+                System.arraycopy(sumStr.toByteArray(Charsets.US_ASCII), 0, hdr, 148, 8)
+                out.write(hdr)
+                out.write(data)
+                val rem = (512 - (data.size % 512)) % 512
+                if (rem > 0) out.write(ByteArray(rem))
+            }
+
+            val baos = java.io.ByteArrayOutputStream()
+            org.tukaani.xz.XZOutputStream(baos, org.tukaani.xz.LZMA2Options(1)).use { xz ->
+                writeTarEntry(xz, "jre21/bin/java", arm64ElfBytes())
+                writeTarEntry(xz, "jre21/lib/server/libjvm.so", arm64ElfBytes())
+                writeTarEntry(xz, "jre21/release", "JAVA_VERSION=\"21.0.4\"\nOS_ARCH=\"aarch64\"\n".toByteArray())
+                xz.write(ByteArray(1024))
+            }
+
+            runtimeManager.extractArchiveStream(java.io.ByteArrayInputStream(baos.toByteArray()), outDir)
+            val root = File(outDir, "jre21")
+            val check = runtimeManager.verifyRuntimeDirectory(
+                dir = root,
+                expectedMajor = 21,
+                expectedAbi = "arm64-v8a",
+                runLiveExecCheck = false
+            )
+            assertTrue(check.installed)
+            assertTrue(check.integrityVerified)
+            assertEquals(21, check.detectedMajor)
+            assertEquals("arm64-v8a", check.detectedAbi)
+        } finally {
+            outDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun iceCoreEngine_flagsGl4esUnsupportedOnModernVanilla121() {
+        val engine = IceCoreEngine(context)
+        val plan = engine.buildLaunchPlan(
+            instanceId = "vanilla_gl4es_121",
+            instanceName = "Vanilla 1.21.4",
+            minecraftVersion = "1.21.4",
+            modLoader = ModLoader.VANILLA,
+            requestedJavaVersion = 21,
+            requestedBackend = GraphicsBackend.GL4ES,
+            requestedGraphicsProfile = GraphicsProfile.BALANCED,
+            performanceProfile = PerformanceProfile.BALANCED,
+            allocatedRamMb = 2048,
+            customJvmArgs = "",
+            playerUsername = "Steve",
+            playerUuid = "00000000-0000-0000-0000-000000000001",
+            hasSodiumOrIris = false
+        )
+        assertFalse(plan.isReadyToExecute)
+        assertTrue(plan.preflightBlockers.any { it.contains("GL4ES") && it.contains("1.21.4") })
+    }
+
+    @Test
+    fun gameSurfaceActivity_startsAndCleansUpSafely() {
+        val controller = org.robolectric.Robolectric.buildActivity(com.example.ui.game.GameSurfaceActivity::class.java)
+        val activity = controller.setup().get()
+        assertNotNull(activity)
+        controller.pause().stop().destroy()
+    }
 }
